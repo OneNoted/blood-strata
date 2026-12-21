@@ -47,11 +47,17 @@ fn scan_until(v: Volume, root: Selection, end: u64) -> Mount requires end > 0 &&
         } else {
             if !frame_ok(v, m.bank, slot) { m.damage = Damage.Frame; return m }
             if v.bytes[at + 1] == DATA {
+                if !chunk_follows(v, at, pending) { m.damage = Damage.Extent; return m }
                 if v.bytes[at + 6] == 0u8 { pending = 0 }
                 pending = pending + 1
                 m.orphan = m.orphan + 1
             } else {
                 let c = read_change(v, m.bank, slot)
+                if !canonical_change(v, at, c) { m.damage = Damage.Metadata; return m }
+                if slot <= root.snapshot && (c.op == MOVE || c.op == REMOVE || (c.id < INODES && m.table.nodes[c.id].live)) {
+                    m.damage = Damage.Snapshot
+                    return m
+                }
                 if !(check_change(m.table, c) is Fault.Ok) { m.damage = Damage.Metadata; return m }
                 if parts(c.size) > pending || !extent_ok(v, m.bank, slot, c) { m.damage = Damage.Extent; return m }
                 apply_change(mut m.table, c, slot)

@@ -40,9 +40,32 @@ fn extent_ok(v: Volume, bank: Bank, slot: u64, c: Change) -> bool {
         let block = slot - count + i
         if !frame_ok(v, bank, block) { return false }
         let at = frame_address(bank, block)
+        if i + 1 == count && !zero_tail(v, at, 7 + c.size - i * CHUNK) { return false }
         if v.bytes[at + 1] != DATA || v.bytes[at + 5].to_u64() != c.id || v.bytes[at + 6].to_u64() != i {
             return false
         }
     }
     true
+}
+
+fn zero_tail(v: Volume, at: u64, start: u64) -> bool {
+    if start > 127 { return false }
+    for i: u64 in start..127 {
+        if v.bytes[at + i] != 0u8 { return false }
+    }
+    true
+}
+
+fn canonical_change(v: Volume, at: u64, c: Change) -> bool {
+    if c.op == REMOVE { return zero_tail(v, at, 6) }
+    if c.name.size > NAME_MAX { return false }
+    zero_tail(v, at, 10 + c.name.size)
+}
+
+fn chunk_follows(v: Volume, at: u64, pending: u64) -> bool {
+    let owner = v.bytes[at + 5]
+    if owner == 0u8 || owner.to_u64() >= INODES { return false }
+    let ordinal = v.bytes[at + 6].to_u64()
+    if ordinal == 0 { return true }
+    pending == ordinal && at >= FRAME && v.bytes[at - FRAME + 5] == owner
 }

@@ -63,3 +63,36 @@ test "metadata cannot reference missing chunks" {
     assert write_change(mut v, bank, 1, c)
     assert mount(v).damage is Damage.Extent
 }
+
+test "complemented pages cannot smuggle trailing content or skip part zero" {
+    let v = volume()
+    let bank = format_empty(mut v)
+    assert write_chunk(mut v, bank, 1, 1, 1, [1u8])
+    assert mount(v).damage is Damage.Extent
+    let other = volume()
+    format_empty(mut other)
+    assert write_chunk(mut other, bank, 1, 1, 0, [1u8, 2u8])
+    let c = edit(catalog(), PUT, 1, "/data")
+    c.size = 1
+    assert write_change(mut other, bank, 2, c)
+    assert mount(other).damage is Damage.Extent
+}
+
+test "reject a malformed deletion without applying it" {
+    let v = volume()
+    let bank = format_empty(mut v)
+    assert write_change(mut v, bank, 1, edit(catalog(), DIR, 1, "/x"))
+    assert write_change(mut v, bank, 2, edit(catalog(), REMOVE, 1, "/x"))
+    let m = mount(v)
+    assert m.damage is Damage.Metadata
+    assert m.table.nodes[1].live
+}
+
+test "allow an abandoned extent followed by a fresh empty file" {
+    let v = volume()
+    let bank = format_empty(mut v)
+    assert write_chunk(mut v, bank, 1, 1, 0, [0u8])
+    assert write_change(mut v, bank, 2, edit(catalog(), PUT, 1, "/empty"))
+    let m = mount(v)
+    assert m.ok && m.orphan == 1
+}

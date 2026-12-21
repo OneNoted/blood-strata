@@ -15,7 +15,7 @@ fn probe(v: Volume, base: u64) -> Selection {
     let bank = Bank { base: base, generation: generation }
     let pages = v.bytes[base + 6].to_u64()
     let ok = frame_ok(v, bank, 0) && v.bytes[base + 1] == HEADER && pages < FRAMES &&
-        v.bytes[base + 7].to_u64() == base / BANK_SIZE
+        v.bytes[base + 7].to_u64() == base / BANK_SIZE && v.bytes[base + 5] == 0u8 && zero_tail(v, base, 8)
     Selection { bank: bank, valid: ok, conflict: false, snapshot: pages }
 }
 
