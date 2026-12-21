@@ -1,0 +1,41 @@
+namespace strata
+
+const SECTOR: u64 = 4096
+const BANK_SIZE: u64 = 32768
+const VOLUME_SIZE: u64 = 65536
+const FRAME: u64 = 256
+const FRAMES: u64 = BANK_SIZE / FRAME
+const UNLIMITED: u64 = 18446744073709551615
+
+struct Volume {
+    bytes: [u8; 65536],
+    budget: u64,
+    programmed: u64,
+    erased_bytes: u64
+}
+
+fn volume() -> Volume {
+    Volume { bytes: [255u8; 65536], budget: UNLIMITED, programmed: 0, erased_bytes: 0 }
+}
+
+fn program_volume(mut v: Volume, address: u64, data: [u8]) -> bool {
+    if !can_write(v.bytes, FRAME, address, data) { return false }
+    for i: u64 in 0..data.len() {
+        if v.budget == 0 { return false }
+        v.bytes[address + i] = data[i]
+        v.budget = v.budget - 1
+        v.programmed = v.programmed + 1
+    }
+    true
+}
+
+fn erase_sector(mut v: Volume, address: u64) -> bool {
+    if address >= VOLUME_SIZE || address % SECTOR != 0 { return false }
+    for i: u64 in 0..SECTOR {
+        if v.budget == 0 { return false }
+        v.bytes[address + i] = 255u8
+        v.budget = v.budget - 1
+        v.erased_bytes = v.erased_bytes + 1
+    }
+    true
+}

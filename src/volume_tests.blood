@@ -1,0 +1,22 @@
+namespace strata
+
+test "volume uses 256 byte program boundaries and sector erase" {
+    let v = volume()
+    assert !program_volume(mut v, 255, [0u8, 0u8])
+    assert program_volume(mut v, 65535, [0u8])
+    assert !program_volume(mut v, 65535, [255u8])
+    assert !erase_sector(mut v, 65535)
+    assert erase_sector(mut v, 61440)
+    assert v.bytes[65535] == 255u8
+    assert v.erased_bytes == 4096
+}
+
+test "power budget spans multiple commands" {
+    let v = volume()
+    v.budget = 3
+    assert program_volume(mut v, 0, [0u8, 0u8])
+    assert !erase_sector(mut v, 0)
+    assert v.bytes[0] == 255u8
+    assert v.bytes[1] == 0u8
+    assert !program_volume(mut v, 0, [0u8])
+}

@@ -11,9 +11,13 @@ fn blank() -> Flash {
 }
 
 fn programmable(flash: Flash, address: u64, data: [u8]) -> bool {
-    if address >= CAPACITY || data.len() == 0 || data.len() > PAGE - address % PAGE { return false }
+    can_write(flash.bytes, PAGE, address, data)
+}
+
+fn can_write(bytes: [u8], page_size: u64, address: u64, data: [u8]) -> bool {
+    if address >= bytes.len() || data.len() > bytes.len() - address || page_size == 0 || data.len() == 0 || data.len() > page_size - address % page_size { return false }
     for i: u64 in 0..data.len() {
-        if (flash.bytes[address + i] & data[i]) != data[i] { return false }
+        if (bytes[address + i] & data[i]) != data[i] { return false }
     }
     true
 }
