@@ -1,0 +1,39 @@
+namespace strata
+
+copy struct Reading { sensor: u8, tick: u16, value: u16 }
+copy struct Record { serial: u16, reading: Reading }
+
+fn encode(record: Record) -> [u8; 16] {
+    let bytes = [255u8; 16]
+    bytes[0] = record.serial.to_u8()
+    bytes[1] = (record.serial >> 8).to_u8()
+    bytes[2] = record.reading.sensor
+    bytes[3] = record.reading.tick.to_u8()
+    bytes[4] = (record.reading.tick >> 8).to_u8()
+    bytes[5] = record.reading.value.to_u8()
+    bytes[6] = (record.reading.value >> 8).to_u8()
+    for i: u64 in 0..7 {
+        bytes[i + 7] = 255u8 - bytes[i]
+    }
+    bytes[14] = 83u8
+    bytes[15] = 0u8
+    bytes
+}
+
+fn valid(bytes: [u8]) -> bool {
+    if bytes.len() != PAGE || bytes[14] != 83u8 || bytes[15] != 0u8 { return false }
+    for i: u64 in 0..7 {
+        if bytes[i + 7] != 255u8 - bytes[i] { return false }
+    }
+    true
+}
+
+priv fn word(bytes: [u8], at: u64) -> u16 {
+    bytes[at].to_u16() | (bytes[at + 1].to_u16() << 8)
+}
+
+fn decode(bytes: [u8]) -> Record requires valid(bytes) {
+    Record { serial: word(bytes, 0), reading: Reading {
+        sensor: bytes[2], tick: word(bytes, 3), value: word(bytes, 5)
+    } }
+}
