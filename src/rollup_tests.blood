@@ -1,0 +1,11 @@
+namespace strata
+
+test "window boundaries survive wrap and skip gaps before a clock reset" {
+    let a = archive()
+    capture(mut a, 3u8, 65534u16, 8u16)
+    capture(mut a, 3u8, 1u16, 3u16)
+    capture(mut a, 3u8, 2u16, 7u16)
+    capture(mut a, 3u8, 15u16, 88u16)
+    capture(mut a, 3u8, 13u16, 0u16)
+    assert windows(a, 4) == "sensor,epoch,offset,count,min,max,mean_floor\n3,0,0,2,3,8,5\n3,0,4,1,7,7,7\n3,0,16,1,88,88,88\n3,1,0,1,0,0,0\n"
+}

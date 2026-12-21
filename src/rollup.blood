@@ -1,0 +1,56 @@
+namespace strata
+
+struct Bucket {
+    epoch: u64,
+    start: u64,
+    count: u64,
+    low: u64,
+    high: u64,
+    total: u64
+}
+
+fn bucket(epoch: u64, start: u64) -> Bucket {
+    Bucket { epoch: epoch, start: start, count: 0, low: 65535, high: 0, total: 0 }
+}
+
+fn bucket_row(sensor: u64, b: Bucket) -> str requires b.count > 0 {
+    "$sensor,${b.epoch},${b.start},${b.count},${b.low},${b.high},${b.total / b.count}\n"
+}
+
+fn windows(a: Archive, width: u64) -> str requires width > 0 {
+    let ix = series(a)
+    let out = "sensor,epoch,offset,count,min,max,mean_floor\n"
+    for id: u64 in 0..256 {
+        let at = ix.first[id].to_u64()
+        let b = bucket(0, 0)
+        let offset: u64 = 0
+        let last = 0u16
+        while at < a.count {
+            let r = item(a, at).reading
+            if b.count > 0 {
+                let elapsed = distance(r.tick, last)
+                if elapsed >= 32768 {
+                    out.push(bucket_row(id, b))
+                    b = bucket(b.epoch + 1, 0)
+                    offset = 0
+                } else {
+                    offset = offset + elapsed
+                    let start = offset - offset % width
+                    if start != b.start {
+                        out.push(bucket_row(id, b))
+                        b = bucket(b.epoch, start)
+                    }
+                }
+            }
+            let value = r.value.to_u64()
+            if value < b.low { b.low = value }
+            if value > b.high { b.high = value }
+            b.total = b.total + value
+            b.count = b.count + 1
+            last = r.tick
+            at = ix.next[at].to_u64()
+        }
+        if b.count > 0 { out.push(bucket_row(id, b)) }
+    }
+    out
+}

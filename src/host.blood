@@ -25,7 +25,7 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
     let cmd = std.sys.Env.arg(pos) ?? ""
     let argc = arity(cmd)
     if path == "" || argc > 2 || end_args(pos + argc) || !end_args(pos + 1 + argc) {
-        std.sys.Stdio.eprintln("usage: strata fs IMAGE [cut BYTES] init | shell | check | compact | ls DIR | mkdir DIR | rm PATH | mv OLD NEW | put HOST PATH | write PATH TEXT | cat PATH | ingest PATH HEX | samples PATH | stats PATH | sensor PATH ID | since PATH SERIAL | ring PATH | retain PATH COUNT")
+        std.sys.Stdio.eprintln("usage: strata fs IMAGE [cut BYTES] init | shell | check | compact | ls DIR | mkdir DIR | rm PATH | mv OLD NEW | put HOST PATH | write PATH TEXT | cat PATH | ingest PATH HEX | samples PATH | stats PATH | sensor PATH ID | since PATH SERIAL | ring PATH | retain PATH COUNT | windows PATH TICKS")
         return 2u8
     }
     let v = volume()

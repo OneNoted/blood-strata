@@ -27,6 +27,7 @@ fn fault_message(issue: Fault) -> str {
         Fault.BadCapture => "expected 512 hex digits",
         Fault.Filter => "expected sensor 0..255 or serial 0..65535",
         Fault.Retention => "retain count must be 1..944",
+        Fault.Width => "window width must be 1..65535",
     }
 }
 
@@ -49,12 +50,12 @@ fn listing(t: Catalog, parent: u64) -> str {
 }
 
 fn archive_query(cmd: str) -> bool {
-    cmd == "ring" || cmd == "samples" || cmd == "stats" || cmd == "sensor" || cmd == "since"
+    cmd == "windows" || cmd == "ring" || cmd == "samples" || cmd == "stats" || cmd == "sensor" || cmd == "since"
 }
 
 fn arity(cmd: str) -> u64 {
     if cmd == "ring" || cmd == "samples" || cmd == "stats" { return 1 }
-    if cmd == "retain" || cmd == "sensor" || cmd == "since" { return 2 }
+    if cmd == "windows" || cmd == "retain" || cmd == "sensor" || cmd == "since" { return 2 }
     if cmd == "shell" || cmd == "init" || cmd == "check" || cmd == "compact" { return 0 }
     if cmd == "cat" || cmd == "ls" || cmd == "mkdir" || cmd == "rm" { return 1 }
     if cmd == "ingest" || cmd == "write" || cmd == "put" || cmd == "mv" { return 2 }
