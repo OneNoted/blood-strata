@@ -1,0 +1,26 @@
+namespace strata
+
+fn parse_input(text: str) -> Line {
+    let raw = std.text.to_bytes(text)
+    parse_line(raw.view_of())
+}
+
+test "session text preserves spaces after the separator" {
+    let line = parse_input("  write report  one two \r")
+    assert line.ok
+    assert line.cmd == "write"
+    assert line.a == "report"
+    assert line.b == " one two "
+    assert parse_input("ls").a == "."
+    assert parse_input("cd ..").ok
+}
+
+test "reject extras, nested sessions and bad bytes" {
+    assert !parse_input("mv a b c").ok
+    assert !parse_input("init").ok
+    assert !parse_input("shell").ok
+    assert !parse_input("commit now").ok
+    assert !parse_input("rm").ok
+    assert !parse_line([0u8]).ok
+    assert !parse_line([32u8; 4097]).ok
+}
