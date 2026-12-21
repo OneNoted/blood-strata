@@ -7,3 +7,13 @@ test "report oldest first through rollover and count dirty pages" {
     assert program(mut f, 16, [1u8])
     assert report(f, recover(f)) == "committed=2 blank=13 dirty=1\naddress serial sensor tick value\n240 65535 13 12345 32768\n0 0 13 12345 32768"
 }
+
+test "preview accounts only for committed victims and has no side effects" {
+    let f = blank()
+    assert preview(f, recover(f)) == "address=0 serial=0 bytes=16"
+    plant(mut f, 0, 9u16)
+    plant(mut f, 240, 10u16)
+    assert program(mut f, 32, [1u8])
+    assert preview(f, recover(f)) == "address=0 serial=11 bytes=80\nerase block=0\nevict address=0 serial=9"
+    assert recover(f).count == 2
+}

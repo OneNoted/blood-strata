@@ -3,7 +3,7 @@ namespace strata
 fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let cmd = std.sys.Env.arg(0) ?? "--help"
     let text = std.sys.Env.arg(1) ?? ""
-    let read_only = cmd == "inspect" || cmd == "map"
+    let read_only = cmd == "plan" || cmd == "inspect" || cmd == "map"
     if (read_only && !(std.sys.Env.arg(2) is std.Option.Some { .. })) || (cmd == "append" && !(std.sys.Env.arg(6) is std.Option.Some { .. })) {
         if !image_ok(text) {
             std.sys.Stdio.eprintln("expected 512 hex digits, invalid at flash address ${invalid_at(text)}")
@@ -20,7 +20,7 @@ fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             return 3u8
         }
         if cmd == "append" { return write_command(mut f) }
-        std.sys.Stdio.println(report(f, index))
+        std.sys.Stdio.println(if cmd == "plan" { preview(f, index) } else { report(f, index) })
         return 0u8
     }
     if cmd == "blank" && !(std.sys.Env.arg(1) is std.Option.Some { .. }) {
@@ -31,7 +31,7 @@ fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         std.sys.Stdio.println("bytes=$CAPACITY block=$BLOCK page=$PAGE")
         return 0u8
     }
-    std.sys.Stdio.println("usage: strata geometry | blank | inspect HEX | map HEX | append HEX SENSOR TICK VALUE [BUDGET]")
+    std.sys.Stdio.println("usage: strata geometry | blank | inspect HEX | map HEX | plan HEX | append HEX SENSOR TICK VALUE [BUDGET]")
     if cmd == "--help" { 0u8 } else { 2u8 }
 }
 

@@ -17,3 +17,18 @@ fn report(f: Flash, index: Index) -> str requires !index.ambiguous {
     }
     out
 }
+
+fn preview(f: Flash, index: Index) -> str requires !index.ambiguous {
+    let p = plan(f, index)
+    let cost = if p.recycle { BLOCK + PAGE } else { PAGE }
+    let out = "address=${p.address} serial=${p.serial} bytes=$cost"
+    if p.recycle {
+        out.push("\nerase block=${p.address / BLOCK}")
+        for i: u64 in 0..BLOCK / PAGE {
+            let at = p.address + i * PAGE
+            let bytes = f.bytes[at..at + PAGE]
+            if valid(bytes) { out.push("\nevict address=$at serial=${decode(bytes).serial}") }
+        }
+    }
+    out
+}
