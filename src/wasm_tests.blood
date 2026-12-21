@@ -7,3 +7,13 @@ test "page fields leave an out of band code for errors" {
     assert page_field(bytes, 4u32) == 65536u32
     assert page_field(bytes[0..15], 0u32) == 65536u32
 }
+
+test "wasm callers can reboot after a cut and read the newest address" {
+    let bytes = [255u8; 256]
+    assert append_image(mut bytes, 256u32, 0u32, 0u32, 80u32) == 2u32
+    assert bytes[0] == 255u8
+    assert append_image(mut bytes, 0u32, 0u32, 0u32, 15u32) == 1u32
+    assert address_at_age(bytes, 0u32) == 256u32
+    assert append_image(mut bytes, 1u32, 0u32, 0u32, 16u32) == 0u32
+    assert address_at_age(bytes, 0u32) == 16u32
+}

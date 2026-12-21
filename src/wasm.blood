@@ -10,3 +10,30 @@ pub fn page_field(bytes: [u8], field: u32) -> u32 {
     if field == 3u32 { return item.reading.value.to_u32() }
     65536u32
 }
+
+priv fn snapshot(bytes: [u8]) -> Flash {
+    let f = blank()
+    for i: u64 in 0..CAPACITY { f.bytes[i] = bytes[i] }
+    f
+}
+
+@export
+pub fn address_at_age(bytes: [u8], age: u32) -> u32 {
+    if bytes.len() != CAPACITY || age.to_u64() >= SLOTS { return 258u32 }
+    let index = recover(snapshot(bytes))
+    if index.ambiguous { return 257u32 }
+    index.by_age[age.to_u64()].to_u32()
+}
+
+@export
+pub fn append_image(mut bytes: [u8], sensor: u32, tick: u32, value: u32, budget: u32) -> u32 {
+    if bytes.len() != CAPACITY || sensor > 255u32 || tick > 65535u32 || value > 65535u32 || budget > 80u32 {
+        return 2u32
+    }
+    let f = snapshot(bytes)
+    if recover(f).ambiguous { return 3u32 }
+    let r = Reading { sensor: sensor.to_u8(), tick: tick.to_u16(), value: value.to_u16() }
+    let done = write_budget(mut f, r, budget.to_u64())
+    for i: u64 in 0..CAPACITY { bytes[i] = f.bytes[i] }
+    if done { 0u32 } else { 1u32 }
+}
