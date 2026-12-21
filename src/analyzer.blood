@@ -1,0 +1,80 @@
+namespace strata
+
+const TRACE_SIZE: u64 = 12288
+const PROGRESS: u8 = 16u8
+const RESET: u8 = 32u8
+
+struct Bench {
+    link: Wire,
+    trace: [u8; 12288],
+    length: u64,
+    overflow: bool,
+    budget: u64,
+    cut: bool
+}
+
+fn bench(budget: u64) -> Bench {
+    let b = Bench {
+        link: wire(), trace: [0u8; 12288], length: 1,
+        overflow: false, budget: budget, cut: false
+    }
+    b.trace[0] = levels(b.link)
+    b
+}
+
+fn capture_pins(mut b: Bench, flags: u8) -> bool {
+    if b.length == TRACE_SIZE { b.overflow = true; return false }
+    b.trace[b.length] = levels(b.link) | flags
+    b.length = b.length + 1
+    true
+}
+
+fn signal(mut b: Bench, pins: u8) -> bool {
+    if b.overflow || b.cut || !drive(mut b.link, pins) { return false }
+    capture_pins(mut b, 0u8)
+}
+
+fn transfer(mut b: Bench, byte: u8) -> u8 {
+    let result = 0u8
+    for bit: u64 in 0..8 {
+        let data = ((byte >> (7 - bit)) & 1u8) << 2
+        if !signal(mut b, data) || !signal(mut b, data | CLK) { return 255u8 }
+        result = ((result & 127u8) << 1) | ((levels(b.link) & MISO) >> 3)
+    }
+    result
+}
+
+fn start_spi(mut b: Bench, op: u8) -> bool {
+    if !signal(mut b, 0u8) { return false }
+    transfer(mut b, op)
+    !b.link.broken && !b.overflow
+}
+
+fn finish_spi(mut b: Bench) -> bool {
+    signal(mut b, 0u8) && signal(mut b, CS)
+}
+
+fn addressed(mut b: Bench, op: u8, address: u64) -> bool {
+    if address >= CAPACITY || !start_spi(mut b, op) { return false }
+    transfer(mut b, 0u8)
+    transfer(mut b, 0u8)
+    transfer(mut b, address.to_u8())
+    !b.link.broken && !b.overflow
+}
+
+fn spi_read(mut b: Bench, address: u64, mut out: [u8]) -> bool {
+    if address >= CAPACITY || out.len() > CAPACITY - address || out.len() == 0 { return false }
+    if !addressed(mut b, READ, address) { return false }
+    for i: u64 in 0..out.len() {
+        out[i] = transfer(mut b, 0u8)
+        if b.link.broken || b.overflow { return false }
+    }
+    finish_spi(mut b)
+}
+
+fn read_status(mut b: Bench) -> u8 {
+    if !start_spi(mut b, RDSR) { return 255u8 }
+    let value = transfer(mut b, 0u8)
+    if !finish_spi(mut b) { return 255u8 }
+    value
+}
