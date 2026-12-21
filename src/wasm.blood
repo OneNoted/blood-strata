@@ -1,0 +1,12 @@
+namespace strata
+
+@export
+pub fn page_field(bytes: [u8], field: u32) -> u32 {
+    if !valid(bytes) { return 65536u32 }
+    let item = decode(bytes)
+    if field == 0u32 { return item.serial.to_u32() }
+    if field == 1u32 { return item.reading.sensor.to_u32() }
+    if field == 2u32 { return item.reading.tick.to_u32() }
+    if field == 3u32 { return item.reading.value.to_u32() }
+    65536u32
+}

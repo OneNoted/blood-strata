@@ -1,0 +1,9 @@
+namespace strata
+
+test "page fields leave an out of band code for errors" {
+    let bytes = encode(specimen())
+    assert page_field(bytes, 0u32) == 65535u32
+    assert page_field(bytes, 3u32) == 32768u32
+    assert page_field(bytes, 4u32) == 65536u32
+    assert page_field(bytes[0..15], 0u32) == 65536u32
+}
