@@ -1,0 +1,28 @@
+namespace strata
+
+test "new root activates only after the commit marker" {
+    let v = volume()
+    assert !select_bank(v).valid
+    let a = Bank { base: 0, generation: 65535u16 }
+    assert seal(mut v, a, 0)
+    assert !prepare(mut v, a)
+    let b = successor(a)
+    assert prepare(mut v, b)
+    v.budget = 255
+    assert !seal(mut v, b, 0)
+    assert select_bank(v).bank.base == 0
+    v.budget = UNLIMITED
+    assert prepare(mut v, b)
+    assert seal(mut v, b, 0)
+    assert select_bank(v).bank.base == BANK_SIZE
+    assert select_bank(v).bank.generation == 0u16
+    assert v.erased_bytes == SECTOR
+}
+
+test "equal generations indicate conflicting roots" {
+    let v = volume()
+    assert seal(mut v, Bank { base: 0, generation: 1u16 }, 0)
+    assert seal(mut v, Bank { base: BANK_SIZE, generation: 1u16 }, 0)
+    assert select_bank(v).conflict
+    assert !select_bank(v).valid
+}
