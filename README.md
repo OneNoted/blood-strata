@@ -123,3 +123,11 @@ See [archive workflows and clock rules](docs/releases/v0.4.0.md) and the [disk f
 ## Recover a volume
 
 Start with `mise run run -- fs IMAGE audit`. See [recovery selectors, history and extraction](docs/releases/v0.5.0.md) before choosing a restore point.
+
+## Trace firmware transactions
+
+```sh
+mise run run -- vcd "$(cat examples/full.hex)" 7 65535 4012 > rotation.vcd
+```
+
+The [SPI reference](docs/spi.md) covers the mode-zero peripheral, binary traces, replay and fixed-buffer WebAssembly interface. See [0.6.0](docs/releases/v0.6.0.md) for a cut-and-replay example.
