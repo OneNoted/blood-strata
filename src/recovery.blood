@@ -38,5 +38,24 @@ fn recover(f: Flash) -> Index {
         }
         index.by_age[age] = addresses[i]
     }
+    index.ambiguous = !ordered(index)
     index
+}
+
+priv fn ordered(index: Index) -> bool {
+    if index.count == 0 { return true }
+    let head = index.by_age[0]
+    let span = CAPACITY - BLOCK + head % BLOCK
+    let previous: u64 = 0
+    let last_age: u64 = 0
+    for age: u64 in 1..SLOTS {
+        let address = index.by_age[age]
+        if address < CAPACITY {
+            let behind = (head + CAPACITY - address) % CAPACITY
+            if behind > span || behind < previous + (age - last_age) * PAGE { return false }
+            previous = behind
+            last_age = age
+        }
+    }
+    true
 }

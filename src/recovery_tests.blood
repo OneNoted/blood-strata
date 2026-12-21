@@ -28,3 +28,28 @@ test "reject duplicates and serials outside a single ring" {
     plant(mut f, 16, 0u16)
     assert recover(f).ambiguous
 }
+
+test "surviving pages must agree with the physical ring order" {
+    let f = blank()
+    plant(mut f, 0, 10u16)
+    plant(mut f, 16, 12u16)
+    plant(mut f, 32, 11u16)
+    assert recover(f).ambiguous
+    assert !append(mut f, specimen().reading)
+}
+
+test "missing serials need at least as many physical gaps" {
+    let f = blank()
+    plant(mut f, 240, 2u16)
+    plant(mut f, 16, 4u16)
+    assert !recover(f).ambiguous
+    plant(mut f, 32, 6u16)
+    assert recover(f).ambiguous
+}
+
+test "recycled blocks cannot contain older records after the head" {
+    let f = blank()
+    plant(mut f, 0, 9u16)
+    plant(mut f, 48, 8u16)
+    assert recover(f).ambiguous
+}
