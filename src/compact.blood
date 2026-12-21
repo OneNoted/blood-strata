@@ -1,0 +1,48 @@
+namespace strata
+
+fn live_frames(t: Catalog) -> u64 {
+    let count: u64 = 0
+    for i: u64 in 1..INODES {
+        if t.nodes[i].live { count = count + 1 + parts(t.nodes[i].size) }
+    }
+    count
+}
+
+priv fn copy_entry(mut v: Volume, source: Bank, target: Bank, n: Node, id: u64, slot: u64) -> bool {
+    let count = parts(n.size)
+    for i: u64 in 0..count {
+        let start = frame_address(source, n.first + i) + 7
+        let buf = [0u8; 120]
+        for j: u64 in 0..CHUNK { buf[j] = v.bytes[start + j] }
+        if !write_chunk(mut v, target, slot + i, id, i, buf) { return false }
+    }
+    let op = if n.dir { DIR } else { PUT }
+    let c = Change { op: op, id: id, parent: n.parent, name: n.name, size: n.size }
+    write_change(mut v, target, slot + count, c)
+}
+
+fn compact(mut v: Volume, mut m: Mount) -> Fault {
+    if !m.ok { return Fault.Corrupt }
+    let target = successor(m.bank)
+    if !prepare(mut v, target) { return Fault.Cut }
+    let done = [false; 64]
+    done[0] = true
+    let slot: u64 = 1
+    let total = live_frames(m.table)
+    while slot <= total {
+        let before = slot
+        for id: u64 in 1..INODES {
+            let n = m.table.nodes[id]
+            if n.live && !done[id] && done[n.parent] {
+                if !copy_entry(mut v, m.bank, target, n, id, slot) { return Fault.Cut }
+                slot = slot + 1 + parts(n.size)
+                done[id] = true
+            }
+        }
+        if before == slot { return Fault.Corrupt }
+    }
+    if !seal(mut v, target, total) { return Fault.Cut }
+    m = mount(v)
+    if !m.ok { return Fault.Corrupt }
+    Fault.Ok
+}
