@@ -2,6 +2,8 @@
 
 Append sensor records to NOR flash and recover committed readings after a power cut.
 
+Strata also mounts a [log-structured file store](docs/store.md) on a separate 64 KiB simulated partition. See the [filesystem release](docs/releases/v0.3.0.md) and [clocked logger release](docs/releases/v0.2.0.md).
+
 ## Build
 
 Install [mise](https://mise.jdx.dev/), Git and a native linker. The project pins Rust, [Transfusion](https://github.com/AfkaraLP/transfusion), Python and Node. Review and trust the local mise config before installation.
