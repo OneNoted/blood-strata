@@ -1,6 +1,10 @@
 namespace strata
 
+copy enum Damage { Clean, Header, Conflict, Snapshot, Hole, Frame, Metadata, Extent }
+
 struct Mount {
+    damage: Damage,
+    sealed: bool,
     table: Catalog,
     bank: Bank,
     next: u64,
@@ -10,8 +14,13 @@ struct Mount {
 }
 
 fn mount(v: Volume) -> Mount {
-    let root = select_bank(v)
+    scan_bank(v, select_bank(v))
+}
+
+fn scan_bank(v: Volume, root: Selection) -> Mount {
     let m = Mount {
+        damage: if root.conflict { Damage.Conflict } else { Damage.Header },
+        sealed: root.valid && root.snapshot == 0,
         table: catalog(), bank: root.bank, next: 0,
         torn: 0, orphan: 0, ok: false
     }
@@ -21,32 +30,52 @@ fn mount(v: Volume) -> Mount {
         m.next = slot
         let at = frame_address(m.bank, slot)
         if unused(v, at, FRAME) {
-            if slot <= root.snapshot || !unused(v, at + FRAME, BANK_SIZE - (slot + 1) * FRAME) { return m }
+            if slot <= root.snapshot { m.damage = Damage.Snapshot; return m }
+            if !unused(v, at + FRAME, BANK_SIZE - (slot + 1) * FRAME) { m.damage = Damage.Hole; return m }
+            m.damage = Damage.Clean
             m.ok = true
             return m
         }
         if v.bytes[at + 255] == 255u8 {
-            if slot <= root.snapshot { return m }
+            if slot <= root.snapshot { m.damage = Damage.Snapshot; return m }
             m.torn = m.torn + 1
             pending = 0
         } else {
-            if !frame_ok(v, m.bank, slot) { return m }
+            if !frame_ok(v, m.bank, slot) { m.damage = Damage.Frame; return m }
             if v.bytes[at + 1] == DATA {
                 if v.bytes[at + 6] == 0u8 { pending = 0 }
                 pending = pending + 1
                 m.orphan = m.orphan + 1
             } else {
                 let c = read_change(v, m.bank, slot)
-                if !(check_change(m.table, c) is Fault.Ok) { return m }
-                if parts(c.size) > pending || !extent_ok(v, m.bank, slot, c) { return m }
+                if !(check_change(m.table, c) is Fault.Ok) { m.damage = Damage.Metadata; return m }
+                if parts(c.size) > pending || !extent_ok(v, m.bank, slot, c) { m.damage = Damage.Extent; return m }
                 apply_change(mut m.table, c, slot)
                 m.orphan = m.orphan - parts(c.size)
                 pending = 0
             }
         }
-        if slot == root.snapshot && m.orphan > 0 { return m }
+        if slot == root.snapshot {
+            if m.orphan > 0 { m.damage = Damage.Snapshot; return m }
+            m.sealed = true
+        }
     }
+    m.damage = Damage.Clean
     m.next = FRAMES
     m.ok = true
     m
+}
+
+fn diagnosis(m: Mount) -> str {
+    let issue = match m.damage {
+        Damage.Clean => "ok",
+        Damage.Header => "missing or invalid bank header",
+        Damage.Conflict => "conflicting bank generations",
+        Damage.Snapshot => "incomplete snapshot",
+        Damage.Hole => "erased gap before later pages",
+        Damage.Frame => "damaged committed page",
+        Damage.Metadata => "invalid namespace operation",
+        Damage.Extent => "missing or inconsistent file extent",
+    }
+    "bank=${m.bank.base / BANK_SIZE} slot=${m.next} $issue"
 }

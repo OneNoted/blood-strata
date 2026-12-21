@@ -39,3 +39,27 @@ test "snapshot headers require a complete published prefix" {
     assert seal(mut v, bank, 1)
     assert !mount(v).ok
 }
+
+test "distinguish a valid prefix from damage inside a sealed snapshot" {
+    let v = volume()
+    let bank = format_empty(mut v)
+    assert write_change(mut v, bank, 1, edit(catalog(), DIR, 1, "/data"))
+    assert write_change(mut v, bank, 3, edit(catalog(), DIR, 2, "/bad"))
+    let m = mount(v)
+    assert !m.ok && m.sealed
+    assert diagnosis(m) == "bank=0 slot=2 erased gap before later pages"
+    let next = successor(bank)
+    assert seal(mut v, next, 2)
+    let damaged = mount(v)
+    assert !damaged.sealed
+    assert damaged.damage is Damage.Snapshot
+}
+
+test "metadata cannot reference missing chunks" {
+    let v = volume()
+    let bank = format_empty(mut v)
+    let c = edit(catalog(), PUT, 1, "/a")
+    c.size = 10
+    assert write_change(mut v, bank, 1, c)
+    assert mount(v).damage is Damage.Extent
+}

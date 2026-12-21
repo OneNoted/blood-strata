@@ -56,7 +56,7 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
     for i: u64 in 0..VOLUME_SIZE { v.bytes[i] = bytes[i] }
     let m = mount(v)
     if !m.ok {
-        std.sys.Stdio.eprintln("invalid filesystem at slot ${m.next}")
+        std.sys.Stdio.eprintln(diagnosis(m))
         return 3u8
     }
     let a = std.sys.Env.arg(pos + 1) ?? ""
