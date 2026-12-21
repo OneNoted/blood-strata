@@ -1,0 +1,30 @@
+namespace strata
+
+fn replay_pin(mut w: Wire, sample: u8) -> bool {
+    if sample > 63u8 { return false }
+    if (sample & RESET) != 0u8 {
+        if sample != (RESET | CS | MISO) { return false }
+        reset_wire(mut w)
+        return true
+    }
+    if (sample & PROGRESS) != 0u8 {
+        if w.pins != CS || sample != (CS | MISO | PROGRESS) { return false }
+        return step(mut w.bus.chip)
+    }
+    if !drive(mut w, sample & 7u8) { return false }
+    levels(w) == sample
+}
+
+@export
+pub fn spi_verify(mut bytes: [u8], samples: [u8]) -> u32 {
+    if bytes.len() != CAPACITY || samples.len() == 0 || samples.len() > TRACE_SIZE { return 4294967295u32 }
+    let w = wire()
+    w.bus.chip.flash = snapshot(bytes)
+    if samples[0] != levels(w) { return 1u32 }
+    for i: u64 in 1..samples.len() {
+        if !replay_pin(mut w, samples[i]) { return (i + 1).to_u32() }
+    }
+    if w.bus.selected || w.bus.chip.remaining != 0 { return (samples.len() + 1).to_u32() }
+    for i: u64 in 0..CAPACITY { bytes[i] = w.bus.chip.flash.bytes[i] }
+    0u32
+}

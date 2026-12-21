@@ -1,0 +1,21 @@
+namespace strata
+
+test "replay pin recordings and reject a late MISO fault atomically" {
+    let b = bench(16)
+    assert spi_append(mut b, sample(42)) == 0u32
+    let bytes = [255u8; 256]
+    b.trace[b.length - 2] = b.trace[b.length - 2] ^ MISO
+    assert spi_verify(mut bytes, b.trace[0..b.length]) == (b.length - 1).to_u32()
+    assert bytes[0] == 255u8
+    b.trace[b.length - 2] = b.trace[b.length - 2] ^ MISO
+    assert spi_verify(mut bytes, b.trace[0..b.length]) == 0u32
+    for i: u64 in 0..CAPACITY { assert bytes[i] == b.link.bus.chip.flash.bytes[i] }
+}
+
+test "recording needs idle entry and a completed transaction" {
+    let bytes = [255u8; 256]
+    assert spi_verify(mut bytes, [0u8]) == 1u32
+    assert spi_verify(mut bytes, [9u8, 8u8]) == 3u32
+    assert spi_verify(mut bytes, [9u8, 25u8]) == 2u32
+    assert spi_verify(mut bytes, [9u8, 8u8, 41u8]) == 0u32
+}
