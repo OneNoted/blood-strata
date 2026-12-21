@@ -1,0 +1,18 @@
+namespace strata
+
+test "working directory follows its inode across rename" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    assert make_dir(mut v, mut m, "/dir") is Fault.Ok
+    assert make_dir(mut v, mut m, "/dir/sub") is Fault.Ok
+    assert absolute(m.table, 2) == "/dir/sub"
+    assert session_path(m.table, 2, "../sub/./file") == "/dir/sub/file"
+    assert session_path(m.table, 2, "../../../") == ""
+    assert session_path(m.table, 2, "../../..") == "/"
+    assert session_path(m.table, 2, "missing/../file") == ""
+    assert rename_entry(mut v, mut m, "/dir", "/other") is Fault.Ok
+    assert absolute(m.table, 2) == "/other/sub"
+    assert session_path(m.table, 2, "./file") == "/other/sub/file"
+    assert session_path(m.table, 2, "/dir") == "/dir"
+}
