@@ -1,0 +1,22 @@
+namespace strata
+
+fn spi_command(f: Flash, r: Reading, budget: u64, cmd: str) -> u8 needs { std.sys.Stdio } {
+    let b = bench(budget)
+    for i: u64 in 0..CAPACITY { b.link.bus.chip.flash.bytes[i] = f.bytes[i] }
+    let code = spi_append(mut b, r)
+    if code > 1u32 {
+        std.sys.Stdio.eprintln("SPI operation failed with code $code")
+        return 3u8
+    }
+    if b.cut { std.sys.Stdio.eprintln("power cut after $budget bytes") }
+    if cmd == "trace" {
+        try {
+            std.sys.Stdio.write_out(b.trace[0..b.length])?
+        } catch {
+            std.sys.IoError { .. } => { return 4u8 },
+        }
+    } else {
+        std.sys.Stdio.println(hex_image(b.link.bus.chip.flash))
+    }
+    0u8
+}

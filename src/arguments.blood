@@ -12,7 +12,7 @@ fn decimal(text: str) -> u64 {
     value
 }
 
-fn write_command(mut f: Flash) -> u8 needs { std.sys.Env, std.sys.Stdio } {
+fn write_command(mut f: Flash, cmd: str) -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let sensor = decimal(std.sys.Env.arg(2) ?? "")
     let tick = decimal(std.sys.Env.arg(3) ?? "")
     let value = decimal(std.sys.Env.arg(4) ?? "")
@@ -22,6 +22,7 @@ fn write_command(mut f: Flash) -> u8 needs { std.sys.Env, std.sys.Stdio } {
         return 2u8
     }
     let reading = Reading { sensor: sensor.to_u8(), tick: tick.to_u16(), value: value.to_u16() }
+    if cmd != "append" { return spi_command(f, reading, budget, cmd) }
     if !write_budget(mut f, reading, budget) {
         std.sys.Stdio.eprintln("power cut after $budget bytes")
     }
