@@ -26,3 +26,38 @@ test "equal generations indicate conflicting roots" {
     assert select_bank(v).conflict
     assert !select_bank(v).valid
 }
+
+test "normal mounting refuses a damaged committed header instead of silently returning older data" {
+    let v = volume()
+    let bank = format_empty(mut v)
+    let next = successor(bank)
+    assert seal(mut v, next, 0)
+    v.bytes[BANK_SIZE + 3] = 77u8
+    assert !mount(v).ok
+    assert checkpoint_mount(v, checkpoint("0")).ok
+}
+
+test "partial header erase leaves the adjacent committed generation usable" {
+    let v = volume()
+    let bank = format_empty(mut v)
+    let next = successor(bank)
+    assert seal(mut v, next, 0)
+    v.budget = 1
+    assert !prepare(mut v, successor(next))
+    assert mount(v).ok
+    assert mount(v).bank.base == BANK_SIZE
+}
+
+test "every prefix of a legitimate root erase remains distinguishable from partial marker damage" {
+    let v = volume()
+    let bank = format_empty(mut v)
+    assert seal(mut v, successor(bank), 0)
+    v.bytes[255] = 1u8
+    assert !select_bank(v).valid
+    v.bytes[255] = 0u8
+    for i: u64 in 0..256 {
+        v.bytes[i] = 255u8
+        let root = select_bank(v)
+        assert root.valid && root.bank.base == BANK_SIZE
+    }
+}

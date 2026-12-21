@@ -4,6 +4,7 @@ fn bank_summary(v: Volume, base: u64) -> str {
     let root = probe(v, base)
     let id = base / BANK_SIZE
     if !root.valid {
+        if suspect_header(v, root) { return "bank=$id damaged committed header" }
         if unused(v, base, BANK_SIZE) { return "bank=$id erased" }
         return "bank=$id invalid header"
     }
