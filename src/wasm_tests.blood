@@ -17,3 +17,16 @@ test "wasm callers can reboot after a cut and read the newest address" {
     assert append_image(mut bytes, 1u32, 0u32, 0u32, 16u32) == 0u32
     assert address_at_age(bytes, 0u32) == 16u32
 }
+
+test "SPI export reports sample count and protects undersized buffers" {
+    let bytes = [255u8; 256]
+    let small = [1u8; 2]
+    assert spi_run(mut bytes, mut small, 0u32, 0u32, 0u32, 80u32) == 2u32
+    assert bytes[0] == 255u8 && small[0] == 1u8
+    let trace = [0u8; 12288]
+    let result = spi_run(mut bytes, mut trace, 255u32, 65535u32, 2u32, 15u32)
+    assert (result & 255u32) == 1u32
+    let count = (result >> 8).to_u64()
+    assert count > 4164 && count < TRACE_SIZE
+    assert trace[count - 1] == (RESET | CS | MISO)
+}

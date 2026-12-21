@@ -37,3 +37,16 @@ pub fn append_image(mut bytes: [u8], sensor: u32, tick: u32, value: u32, budget:
     for i: u64 in 0..CAPACITY { bytes[i] = f.bytes[i] }
     if done { 0u32 } else { 1u32 }
 }
+
+@export
+pub fn spi_run(mut bytes: [u8], mut trace: [u8], sensor: u32, tick: u32, value: u32, budget: u32) -> u32 {
+    if bytes.len() != CAPACITY || trace.len() < TRACE_SIZE || sensor > 255u32 ||
+        tick > 65535u32 || value > 65535u32 || budget > 80u32 { return 2u32 }
+    let b = bench(budget.to_u64())
+    b.link.bus.chip.flash = snapshot(bytes)
+    let reading = Reading { sensor: sensor.to_u8(), tick: tick.to_u16(), value: value.to_u16() }
+    let code = spi_append(mut b, reading)
+    for i: u64 in 0..b.length { trace[i] = b.trace[i] }
+    for i: u64 in 0..CAPACITY { bytes[i] = b.link.bus.chip.flash.bytes[i] }
+    (b.length.to_u32() << 8) | code
+}
