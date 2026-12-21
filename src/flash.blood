@@ -1,0 +1,30 @@
+namespace strata
+
+const CAPACITY: u64 = 256
+const BLOCK: u64 = 64
+const PAGE: u64 = 16
+
+struct Flash { bytes: [u8; 256] }
+
+fn blank() -> Flash {
+    Flash { bytes: [255u8; 256] }
+}
+
+fn program(mut flash: Flash, address: u64, data: [u8]) -> bool {
+    if address >= CAPACITY || data.len() == 0 || data.len() > PAGE - address % PAGE { return false }
+    for i: u64 in 0..data.len() {
+        if (flash.bytes[address + i] & data[i]) != data[i] { return false }
+    }
+    for i: u64 in 0..data.len() {
+        flash.bytes[address + i] = data[i]
+    }
+    true
+}
+
+fn erase(mut flash: Flash, address: u64) -> bool {
+    if address >= CAPACITY || address % BLOCK != 0 { return false }
+    for i: u64 in 0..BLOCK {
+        flash.bytes[address + i] = 255u8
+    }
+    true
+}

@@ -1,0 +1,13 @@
+namespace strata
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio } {
+        let cmd = std.sys.Env.arg(0) ?? "--help"
+        if cmd == "geometry" {
+            std.sys.Stdio.println("bytes=$CAPACITY block=$BLOCK page=$PAGE")
+            return 0u8
+        }
+        std.sys.Stdio.println("usage: strata geometry")
+        if cmd == "--help" { 0u8 } else { 2u8 }
+    }
+}
