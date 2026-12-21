@@ -28,7 +28,7 @@ fn valid(bytes: [u8]) -> bool {
     true
 }
 
-priv fn word(bytes: [u8], at: u64) -> u16 {
+fn word(bytes: [u8], at: u64) -> u16 {
     bytes[at].to_u16() | (bytes[at + 1].to_u16() << 8)
 }
 

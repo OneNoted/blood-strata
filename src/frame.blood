@@ -1,0 +1,57 @@
+namespace strata
+
+const CHUNK: u64 = 120
+const HEADER: u8 = 1u8
+const DATA: u8 = 2u8
+const PUT: u8 = 3u8
+const DIR: u8 = 4u8
+const MOVE: u8 = 5u8
+const REMOVE: u8 = 6u8
+
+copy struct Bank { base: u64, generation: u16 }
+
+fn frame_address(bank: Bank, slot: u64) -> u64 {
+    bank.base + slot * FRAME
+}
+
+fn fresh_frame(bank: Bank, slot: u64, op: u8, id: u8) -> [u8; 256] {
+    let buf = [0u8; 256]
+    buf[0] = 83u8
+    buf[1] = op
+    buf[2] = slot.to_u8()
+    buf[3] = bank.generation.to_u8()
+    buf[4] = (bank.generation >> 8).to_u8()
+    buf[5] = id
+    buf[254] = 1u8
+    buf
+}
+
+fn unused(v: Volume, at: u64, size: u64) -> bool {
+    for i: u64 in 0..size {
+        if v.bytes[at + i] != 255u8 { return false }
+    }
+    true
+}
+
+fn publish(mut v: Volume, bank: Bank, mut buf: [u8; 256]) -> bool {
+    if bank.base != 0 && bank.base != BANK_SIZE { return false }
+    let slot = buf[2].to_u64()
+    if slot >= FRAMES { return false }
+    let at = frame_address(bank, slot)
+    if !unused(v, at, FRAME) { return false }
+    for i: u64 in 0..127 { buf[127 + i] = 255u8 - buf[i] }
+    if !program_volume(mut v, at, buf[0..255]) { return false }
+    program_volume(mut v, at + 255, [0u8])
+}
+
+fn frame_ok(v: Volume, bank: Bank, slot: u64) -> bool {
+    if slot >= FRAMES || (bank.base != 0 && bank.base != BANK_SIZE) { return false }
+    let at = frame_address(bank, slot)
+    let b = v.bytes[at..at + FRAME]
+    if b[255] != 0u8 || b[254] != 1u8 || b[0] != 83u8 { return false }
+    if b[2].to_u64() != slot || word(b, 3) != bank.generation { return false }
+    for i: u64 in 0..127 {
+        if b[i] != 255u8 - b[127 + i] { return false }
+    }
+    true
+}
