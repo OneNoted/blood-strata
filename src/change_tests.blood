@@ -1,0 +1,31 @@
+namespace strata
+
+fn edit(t: Catalog, op: u8, id: u64, path: str) -> Change {
+    let p = resolve(t, path)
+    Change { op: op, id: id, parent: p.parent, name: p.name, size: 0 }
+}
+
+test "directory move keeps children and cannot form cycles" {
+    let t = catalog()
+    let a = edit(t, DIR, 1, "/a")
+    apply_change(mut t, a, 1)
+    let b = edit(t, DIR, 2, "/a/b")
+    apply_change(mut t, b, 2)
+    assert check_change(t, edit(t, MOVE, 1, "/a/b/c")) is Fault.Cycle
+    assert check_change(t, edit(t, REMOVE, 1, "/a")) is Fault.NotEmpty
+    let move_a = edit(t, MOVE, 1, "/new")
+    assert check_change(t, move_a) is Fault.Ok
+    apply_change(mut t, move_a, 3)
+    assert resolve(t, "/new/b").id == 2
+}
+
+test "file updates require matching identity and path" {
+    let t = catalog()
+    let c = edit(t, PUT, 1, "/a")
+    apply_change(mut t, c, 1)
+    assert check_change(t, c) is Fault.Ok
+    assert check_change(t, edit(t, PUT, 2, "/a")) is Fault.Exists
+    assert check_change(t, edit(t, PUT, 1, "/b")) is Fault.Corrupt
+    assert check_change(t, edit(t, REMOVE, 0, "/")) is Fault.Root
+    assert free_id(t) == 2
+}
