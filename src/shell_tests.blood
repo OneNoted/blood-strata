@@ -1,0 +1,11 @@
+namespace strata
+
+test "listing scopes names and sizes to the chosen directory" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    assert make_dir(mut v, mut m, "/data") is Fault.Ok
+    assert put_file(mut v, mut m, "/data/readings", [0u8; 250]) is Fault.Ok
+    assert listing(m.table, 0) == "dir 0 data\n"
+    assert listing(m.table, 1) == "file 250 readings\n"
+}

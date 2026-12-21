@@ -21,8 +21,9 @@ fn space(m: Mount) -> str requires m.ok {
 fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     let path = std.sys.Env.arg(1) ?? ""
     let cmd = std.sys.Env.arg(2) ?? ""
-    if path == "" || (cmd != "init" && cmd != "check") || !end_args(3) {
-        std.sys.Stdio.eprintln("usage: strata fs IMAGE init | check")
+    let argc = arity(cmd)
+    if path == "" || argc > 2 || end_args(2 + argc) || !end_args(3 + argc) {
+        std.sys.Stdio.eprintln("usage: strata fs IMAGE init | check | compact | ls DIR | mkdir DIR | rm PATH | mv OLD NEW")
         return 2u8
     }
     let v = volume()
@@ -44,7 +45,18 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
         std.sys.Stdio.eprintln("invalid filesystem at slot ${m.next}")
         return 3u8
     }
-    std.sys.Stdio.println(space(m))
+    let a = std.sys.Env.arg(3) ?? ""
+    let b = std.sys.Env.arg(4) ?? ""
+    let issue = execute(mut v, mut m, cmd, a, b)
+    if !(issue is Fault.Ok) {
+        std.sys.Stdio.eprintln("$cmd: ${fault_message(issue)}")
+        return 3u8
+    }
+    if v.programmed > 0 || v.erased_bytes > 0 {
+        let tmp = "$path.strata-new"
+        write_new(tmp, v.bytes)?
+        std.sys.Fs.rename(tmp, path)?
+    }
     0u8
 }
 

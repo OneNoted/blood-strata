@@ -1,0 +1,64 @@
+namespace strata
+
+fn fault_message(issue: Fault) -> str {
+    match issue {
+        Fault.Ok => "ok",
+        Fault.BadPath => "invalid absolute path",
+        Fault.Missing => "no such entry",
+        Fault.Parent => "missing parent",
+        Fault.NotDirectory => "not a directory",
+        Fault.IsDirectory => "is a directory",
+        Fault.Exists => "destination exists",
+        Fault.Root => "cannot modify root",
+        Fault.NotEmpty => "directory not empty",
+        Fault.Cycle => "directory would contain itself",
+        Fault.NoInode => "inode table full",
+        Fault.TooLarge => "file too large",
+        Fault.NoSpace => "volume full",
+        Fault.Corrupt => "corrupt filesystem",
+        Fault.Cut => "power cut",
+    }
+}
+
+fn display(name: Name) -> str {
+    let out: str = ""
+    for i: u64 in 0..name.size { out.push(std.text.from_scalar(name.bytes[i].to_u32())) }
+    out
+}
+
+fn listing(t: Catalog, parent: u64) -> str {
+    let out: str = ""
+    for id: u64 in 1..INODES {
+        let n = t.nodes[id]
+        if n.live && n.parent == parent {
+            let kind = if n.dir { "dir" } else { "file" }
+            out.push("$kind ${n.size} ${display(n.name)}\n")
+        }
+    }
+    out
+}
+
+fn arity(cmd: str) -> u64 {
+    if cmd == "init" || cmd == "check" || cmd == "compact" { return 0 }
+    if cmd == "ls" || cmd == "mkdir" || cmd == "rm" { return 1 }
+    if cmd == "mv" { return 2 }
+    3
+}
+
+fn execute(mut v: Volume, mut m: Mount, cmd: str, a: str, b: str) -> Fault needs { std.sys.Stdio } {
+    if cmd == "compact" { return compact(mut v, mut m) }
+    if cmd == "mkdir" { return make_dir(mut v, mut m, a) }
+    if cmd == "rm" { return unlink(mut v, mut m, a) }
+    if cmd == "mv" { return rename_entry(mut v, mut m, a, b) }
+    if cmd == "check" {
+        std.sys.Stdio.println(space(m))
+        return Fault.Ok
+    }
+    let p = resolve(m.table, a)
+    let issue = path_fault(p)
+    if !(issue is Fault.Ok) { return issue }
+    if p.id == INODES { return Fault.Missing }
+    if !m.table.nodes[p.id].dir { return Fault.NotDirectory }
+    std.sys.Stdio.print(listing(m.table, p.id))
+    Fault.Ok
+}
