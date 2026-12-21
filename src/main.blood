@@ -3,11 +3,15 @@ namespace strata
 pub fn main() -> u8 {
     provide { std.sys.SystemEnv, std.sys.SystemStdio } {
         let cmd = std.sys.Env.arg(0) ?? "--help"
+        if cmd == "blank" {
+            std.sys.Stdio.println(hex_image(blank()))
+            return 0u8
+        }
         if cmd == "geometry" {
             std.sys.Stdio.println("bytes=$CAPACITY block=$BLOCK page=$PAGE")
             return 0u8
         }
-        std.sys.Stdio.println("usage: strata geometry")
+        std.sys.Stdio.println("usage: strata geometry | blank")
         if cmd == "--help" { 0u8 } else { 2u8 }
     }
 }
