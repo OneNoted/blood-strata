@@ -32,7 +32,9 @@ fn query(v: Volume, m: Mount, cmd: str, path: str, filter: str) -> Fault needs {
     let a = archive()
     let issue = load_archive(v, m, path, mut a)
     if !(issue is Fault.Ok) { return issue }
-    if cmd == "stats" {
+    if cmd == "ring" {
+        std.sys.Stdio.println(hex_image(restore_ring(a)))
+    } else if cmd == "stats" {
         std.sys.Stdio.print(summary_csv(a))
     } else if cmd == "sensor" {
         let id = decimal(filter)

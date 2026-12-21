@@ -1,0 +1,31 @@
+namespace strata
+
+fn keep_latest(mut a: Archive, count: u64) -> bool {
+    if count == 0 || count >= a.count { return false }
+    let drop = (a.count - count) * PAGE
+    for i: u64 in PAGE..(count + 1) * PAGE {
+        a.bytes[i] = a.bytes[i + drop]
+    }
+    a.count = count
+    refresh_header(mut a)
+    true
+}
+
+fn restore_ring(a: Archive) -> Flash {
+    let f = blank()
+    let count = if a.count > SLOTS { SLOTS } else { a.count }
+    for i: u64 in 0..count {
+        let start = (a.count - count + i + 1) * PAGE
+        for j: u64 in 0..PAGE { f.bytes[i * PAGE + j] = a.bytes[start + j] }
+    }
+    f
+}
+
+fn retain(mut v: Volume, mut m: Mount, path: str, count: u64) -> Fault {
+    if count == 0 || count > HISTORY { return Fault.Retention }
+    let a = archive()
+    let issue = load_archive(v, m, path, mut a)
+    if !(issue is Fault.Ok) { return issue }
+    if !keep_latest(mut a, count) { return Fault.Ok }
+    save_archive(mut v, mut m, path, a)
+}

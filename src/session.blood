@@ -6,7 +6,7 @@ fn session_step(mut v: Volume, mut m: Mount, mut cwd: u64, line: Line) -> Fault 
     if cmd == "help" {
         std.sys.Stdio.println("pwd | cd DIR | ls [DIR] | mkdir DIR | mv OLD NEW | rm PATH")
         std.sys.Stdio.println("write PATH TEXT | put HOST PATH | cat PATH | ingest PATH HEX | check | compact")
-        std.sys.Stdio.println("samples PATH | stats PATH | sensor PATH ID | since PATH SERIAL")
+        std.sys.Stdio.println("samples PATH | stats PATH | sensor PATH ID | since PATH SERIAL | ring PATH | retain PATH COUNT")
         std.sys.Stdio.println("commit saves and exits. abort or EOF discards changes.")
         return Fault.Ok
     }

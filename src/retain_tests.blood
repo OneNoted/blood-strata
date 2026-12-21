@@ -1,0 +1,26 @@
+namespace strata
+
+test "restore only the most recent ring then import new samples" {
+    let a = archive()
+    for i: u64 in 0..20 { capture(mut a, 3u8, i.to_u16(), 88u16) }
+    let f = restore_ring(a)
+    let ix = recover(f)
+    assert !ix.ambiguous && ix.count == 16
+    assert decode(f.bytes[0..16]).reading.tick == 4u16
+    assert append(mut f, sample(99))
+    assert import_ring(mut a, f) is Fault.Ok
+    assert a.count == 21
+    assert item(a, 20).reading.tick == 99u16
+}
+
+test "trimmed history recognizes older overlapping captures" {
+    let a = archive()
+    for i: u64 in 0..8 { capture(mut a, 1u8, i.to_u16(), 1u16) }
+    let f = restore_ring(a)
+    assert !keep_latest(mut a, 0)
+    assert keep_latest(mut a, 3)
+    assert archive_valid(a.bytes[0..64])
+    assert item(a, 0).reading.tick == 5u16
+    assert import_ring(mut a, f) is Fault.Ok
+    assert a.count == 3
+}
