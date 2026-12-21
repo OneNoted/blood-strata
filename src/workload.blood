@@ -77,7 +77,7 @@ fn simulate_command() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         return 2u8
     }
     let result = simulate(w)
-    std.sys.Stdio.println(summary(result))
+    std.sys.Stdio.eprintln(summary(result))
     std.sys.Stdio.println(hex_image(result.log.writer.chip.flash))
     0u8
 }

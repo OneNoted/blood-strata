@@ -2,11 +2,11 @@ namespace strata
 
 fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     let cmd = std.sys.Env.arg(0) ?? "--help"
-    if cmd == "simulate" && !(std.sys.Env.arg(5) is std.Option.Some { .. }) { return simulate_command() }
+    if cmd == "simulate" && end_args(5) { return simulate_command() }
     let text = std.sys.Env.arg(1) ?? ""
-    if cmd == "replay" && text != "" && !(std.sys.Env.arg(3) is std.Option.Some { .. }) { return replay_command(text) }
+    if cmd == "replay" && text != "" && end_args(3) { return replay_command(text) }
     let read_only = cmd == "plan" || cmd == "inspect" || cmd == "map"
-    if (read_only && !(std.sys.Env.arg(2) is std.Option.Some { .. })) || (cmd == "append" && !(std.sys.Env.arg(6) is std.Option.Some { .. })) {
+    if (read_only && end_args(2)) || (cmd == "append" && end_args(6)) {
         if !image_ok(text) {
             std.sys.Stdio.eprintln("expected 512 hex digits, invalid at flash address ${invalid_at(text)}")
             return 2u8
@@ -25,16 +25,38 @@ fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         std.sys.Stdio.println(if cmd == "plan" { preview(f, index) } else { report(f, index) })
         return 0u8
     }
-    if cmd == "blank" && !(std.sys.Env.arg(1) is std.Option.Some { .. }) {
+    if cmd == "blank" && end_args(1) {
         std.sys.Stdio.println(hex_image(blank()))
         return 0u8
     }
-    if cmd == "geometry" && !(std.sys.Env.arg(1) is std.Option.Some { .. }) {
+    if cmd == "geometry" && end_args(1) {
         std.sys.Stdio.println("bytes=$CAPACITY block=$BLOCK page=$PAGE")
         return 0u8
     }
-    std.sys.Stdio.println("usage: strata geometry | blank | inspect HEX | map HEX | plan HEX | append HEX SENSOR TICK VALUE [BUDGET]\n       strata simulate TICKS PERIOD [CUT_PERIOD [ERASE_LIMIT]]\n       strata replay FILE [HEX]")
-    if cmd == "--help" { 0u8 } else { 2u8 }
+    let help = usage()
+    if cmd == "--help" && end_args(1) {
+        std.sys.Stdio.println(help)
+        return 0u8
+    }
+    std.sys.Stdio.eprintln(help)
+    2u8
+}
+
+priv fn end_args(at: u64) -> bool needs { std.sys.Env } {
+    !(std.sys.Env.arg(at) is std.Option.Some { .. })
+}
+
+fn usage() -> str {
+    let out = "usage: strata COMMAND"
+    out.push("\n  geometry | blank                  show partition sizes or emit empty HEX")
+    out.push("\n  inspect HEX                       list committed samples oldest first")
+    out.push("\n  map HEX                           diagnose each physical page")
+    out.push("\n  plan HEX                          preview the next write and evictions")
+    out.push("\n  append HEX SENSOR TICK VALUE [BUDGET]")
+    out.push("\n  simulate TICKS PERIOD [CUT_PERIOD [ERASE_LIMIT]]")
+    out.push("\n  replay FILE [HEX]                 run timestamped CSV events")
+    out.push("\nHEX is 512 digits. Writes emit HEX on stdout and diagnostics on stderr.")
+    out
 }
 
 pub fn main() -> u8 {
