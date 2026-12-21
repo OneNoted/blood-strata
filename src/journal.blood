@@ -24,11 +24,18 @@ fn plan(f: Flash, index: Index) -> Plan requires !index.ambiguous {
 }
 
 fn append(mut f: Flash, reading: Reading) -> bool {
+    write_budget(mut f, reading, BLOCK + PAGE)
+}
+
+fn write_budget(mut f: Flash, reading: Reading, budget: u64) -> bool {
     let index = recover(f)
     if index.ambiguous { return false }
     let p = plan(f, index)
-    if p.recycle && !erase(mut f, p.address) { return false }
+    if p.recycle && !erase_prefix(mut f, p.address, budget) { return false }
+    let left = if p.recycle { budget - BLOCK } else { budget }
+    if left == 0 { return false }
     let data = encode(Record { serial: p.serial, reading: reading })
-    if !program(mut f, p.address, data[0..15]) { return false }
-    program(mut f, p.address + 15, [0u8])
+    let length = if left < PAGE { left } else { PAGE - 1 }
+    if !program(mut f, p.address, data[0..length]) || left < PAGE { return false }
+    program(mut f, p.address + PAGE - 1, [0u8])
 }

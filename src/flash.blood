@@ -22,8 +22,13 @@ fn program(mut flash: Flash, address: u64, data: [u8]) -> bool {
 }
 
 fn erase(mut flash: Flash, address: u64) -> bool {
+    erase_prefix(mut flash, address, BLOCK)
+}
+
+fn erase_prefix(mut flash: Flash, address: u64, budget: u64) -> bool {
     if address >= CAPACITY || address % BLOCK != 0 { return false }
     for i: u64 in 0..BLOCK {
+        if i >= budget { return false }
         flash.bytes[address + i] = 255u8
     }
     true
