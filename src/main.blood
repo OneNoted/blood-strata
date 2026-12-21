@@ -2,6 +2,7 @@ namespace strata
 
 fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     let cmd = std.sys.Env.arg(0) ?? "--help"
+    if cmd == "fs" { return fs_command() }
     if cmd == "simulate" && end_args(5) { return simulate_command() }
     let text = std.sys.Env.arg(1) ?? ""
     if cmd == "replay" && text != "" && end_args(3) { return replay_command(text) }
@@ -42,12 +43,13 @@ fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     2u8
 }
 
-priv fn end_args(at: u64) -> bool needs { std.sys.Env } {
+fn end_args(at: u64) -> bool needs { std.sys.Env } {
     !(std.sys.Env.arg(at) is std.Option.Some { .. })
 }
 
 fn usage() -> str {
     let out = "usage: strata COMMAND"
+    out.push("\n  fs IMAGE init | check             manage a raw 64 KiB volume")
     out.push("\n  geometry | blank                  show partition sizes or emit empty HEX")
     out.push("\n  inspect HEX                       list committed samples oldest first")
     out.push("\n  map HEX                           diagnose each physical page")

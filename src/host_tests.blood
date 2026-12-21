@@ -1,0 +1,12 @@
+namespace strata
+
+test "space report accounts for superseded and interrupted writes" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    assert put_file(mut v, mut m, "/a", [5u8]) is Fault.Ok
+    assert unlink(mut v, mut m, "/a") is Fault.Ok
+    v.budget = 262
+    assert put_file(mut v, mut m, "/b", [9u8]) is Fault.Cut
+    assert space(mount(v)) == "bank=0 generation=1 live=0 free=122 reclaimable=5 torn=1 orphan=1"
+}
