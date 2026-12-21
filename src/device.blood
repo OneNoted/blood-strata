@@ -1,0 +1,60 @@
+namespace strata
+
+struct Device {
+    flash: Flash,
+    enabled: bool,
+    address: u64,
+    pending: [u8; 16],
+    remaining: u64,
+    erasing: bool
+}
+
+fn device() -> Device {
+    Device {
+        flash: blank(), enabled: false, address: 0,
+        pending: [255u8; 16], remaining: 0, erasing: false
+    }
+}
+
+fn status(d: Device) -> u8 {
+    if d.remaining > 0 { return 1u8 }
+    if d.enabled { 2u8 } else { 0u8 }
+}
+
+fn write_enable(mut d: Device) -> bool {
+    if d.remaining != 0 { return false }
+    d.enabled = true
+    true
+}
+
+fn begin_program(mut d: Device, address: u64, data: [u8]) -> bool {
+    if !d.enabled || !programmable(d.flash, address, data) { return false }
+    d.enabled = false
+    d.address = address
+    d.remaining = data.len()
+    d.erasing = false
+    for i: u64 in 0..data.len() { d.pending[(address + i) % PAGE] = data[i] }
+    true
+}
+
+fn begin_erase(mut d: Device, address: u64) -> bool {
+    if !d.enabled || address >= CAPACITY || address % BLOCK != 0 { return false }
+    d.enabled = false
+    d.address = address
+    d.remaining = BLOCK
+    d.erasing = true
+    true
+}
+
+fn step(mut d: Device) -> bool {
+    if d.remaining == 0 { return false }
+    d.flash.bytes[d.address] = if d.erasing { 255u8 } else { d.pending[d.address % PAGE] }
+    d.address = d.address + 1
+    d.remaining = d.remaining - 1
+    true
+}
+
+fn power_loss(mut d: Device) {
+    d.enabled = false
+    d.remaining = 0
+}

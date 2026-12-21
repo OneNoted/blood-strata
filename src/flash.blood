@@ -10,11 +10,16 @@ fn blank() -> Flash {
     Flash { bytes: [255u8; 256] }
 }
 
-fn program(mut flash: Flash, address: u64, data: [u8]) -> bool {
+fn programmable(flash: Flash, address: u64, data: [u8]) -> bool {
     if address >= CAPACITY || data.len() == 0 || data.len() > PAGE - address % PAGE { return false }
     for i: u64 in 0..data.len() {
         if (flash.bytes[address + i] & data[i]) != data[i] { return false }
     }
+    true
+}
+
+fn program(mut flash: Flash, address: u64, data: [u8]) -> bool {
+    if !programmable(flash, address, data) { return false }
     for i: u64 in 0..data.len() {
         flash.bytes[address + i] = data[i]
     }

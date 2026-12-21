@@ -1,0 +1,32 @@
+namespace strata
+
+test "program commands require a fresh latch and publish one byte per step" {
+    let d = device()
+    assert !begin_program(mut d, 1, [1u8])
+    assert write_enable(mut d)
+    assert status(d) == 2u8
+    assert !begin_program(mut d, 15, [1u8, 2u8])
+    assert begin_program(mut d, 1, [1u8, 2u8])
+    assert status(d) == 1u8
+    assert d.flash.bytes[1] == 255u8
+    assert !write_enable(mut d)
+    assert !begin_erase(mut d, 0)
+    assert step(mut d)
+    assert d.flash.bytes[1] == 1u8
+    power_loss(mut d)
+    assert status(d) == 0u8
+    assert !step(mut d)
+    assert d.flash.bytes[2] == 255u8
+}
+
+test "partial erase stops on reset" {
+    let d = device()
+    assert program(mut d.flash, 64, [0u8, 0u8])
+    assert write_enable(mut d)
+    assert !begin_erase(mut d, 65)
+    assert begin_erase(mut d, 64)
+    assert step(mut d)
+    power_loss(mut d)
+    assert d.flash.bytes[64] == 255u8
+    assert d.flash.bytes[65] == 0u8
+}
