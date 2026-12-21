@@ -1,0 +1,24 @@
+namespace strata
+
+test "continuous arrivals saturate the queue" {
+    let result = simulate(Workload { duration: 32, period: 1, cut: 0, limit: 1 })
+    assert result.busy == 32
+    assert result.peak == DEPTH
+    assert result.log.dropped == 22
+    assert result.log.committed == 2
+}
+
+test "periodic loss strikes after the last byte of each tick" {
+    let result = simulate(Workload { duration: 64, period: 16, cut: 16, limit: 1 })
+    assert result.log.lost == 0
+    assert result.log.committed == 4
+    assert result.outages == 4
+}
+
+test "zero wear budget stalls only when recycling begins" {
+    let result = simulate(Workload { duration: 400, period: 16, cut: 0, limit: 0 })
+    assert result.log.writer.phase is Phase.Failed
+    assert result.log.committed == 16
+    assert result.log.count == DEPTH
+    assert result.log.dropped == 1
+}

@@ -1,0 +1,54 @@
+namespace strata
+
+struct Workload { duration: u64, period: u64, cut: u64, limit: u64 }
+struct Run { log: Logger, arrivals: u64, peak: u64, busy: u64, outages: u64 }
+
+fn simulate(work: Workload) -> Run requires work.period > 0 && work.duration <= 65535 {
+    let run = Run { log: logger(), arrivals: 0, peak: 0, busy: 0, outages: 0 }
+    run.log.writer.chip.limit = work.limit
+    for tick: u64 in 0..work.duration {
+        if tick % work.period == 0 {
+            let r = Reading {
+                sensor: (run.arrivals % 4).to_u8(), tick: tick.to_u16(),
+                value: (4200 - tick / 64).to_u16()
+            }
+            enqueue(mut run.log, r)
+            run.arrivals = run.arrivals + 1
+            if run.log.count > run.peak { run.peak = run.log.count }
+        }
+        if service(mut run.log) { run.busy = run.busy + 1 }
+        if work.cut > 0 && (tick + 1) % work.cut == 0 {
+            blackout(mut run.log)
+            run.outages = run.outages + 1
+        }
+    }
+    run
+}
+
+fn summary(run: Run) -> str {
+    let wear = run.log.writer.chip.cycles
+    let pending = run.log.count + if run.log.active { 1 } else { 0 }
+    let out = "arrivals=${run.arrivals} committed=${run.log.committed} pending=$pending"
+    out.push(" dropped=${run.log.dropped} lost=${run.log.lost}")
+    out.push("\nbusy=${run.busy} peak=${run.peak} outages=${run.outages}")
+    out.push(" erases=${wear[0]},${wear[1]},${wear[2]},${wear[3]}")
+    if run.log.writer.phase is Phase.Failed { out.push(" stalled") }
+    out
+}
+
+fn simulate_command() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let w = Workload {
+        duration: decimal(std.sys.Env.arg(1) ?? ""),
+        period: decimal(std.sys.Env.arg(2) ?? ""),
+        cut: decimal(std.sys.Env.arg(3) ?? "0"),
+        limit: decimal(std.sys.Env.arg(4) ?? "10000")
+    }
+    if w.duration > 65535 || w.period == 0 || w.period > 65535 || w.cut > 65535 || w.limit > 65535 {
+        std.sys.Stdio.eprintln("expected 16-bit tick counts and a positive sample period")
+        return 2u8
+    }
+    let result = simulate(w)
+    std.sys.Stdio.println(summary(result))
+    std.sys.Stdio.println(hex_image(result.log.writer.chip.flash))
+    0u8
+}
