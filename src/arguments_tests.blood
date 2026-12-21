@@ -1,0 +1,11 @@
+namespace strata
+
+test "bounded decimal input never wraps" {
+    assert decimal("") == 65536
+    assert decimal("0000") == 0
+    assert decimal("65535") == 65535
+    assert decimal("65536") == 65536
+    assert decimal("123456789012345678901234567890") == 65536
+    assert decimal("-1") == 65536
+    assert decimal("1 ") == 65536
+}
