@@ -1,0 +1,61 @@
+namespace strata
+
+const HISTORY: u64 = 944
+const ARCHIVE_SIZE: u64 = 15120
+
+struct Archive { bytes: [u8; 15120], count: u64 }
+
+fn archive() -> Archive {
+    let a = Archive { bytes: [0u8; 15120], count: 0 }
+    a.bytes[0] = 83u8
+    a.bytes[1] = 84u8
+    a.bytes[2] = 82u8
+    a.bytes[3] = 65u8
+    a.bytes[4] = 1u8
+    a.bytes[5] = PAGE.to_u8()
+    refresh_header(mut a)
+    a
+}
+
+fn refresh_header(mut a: Archive) {
+    a.bytes[6] = a.count.to_u8()
+    a.bytes[7] = (a.count >> 8).to_u8()
+    for i: u64 in 0..8 { a.bytes[8 + i] = 255u8 - a.bytes[i] }
+}
+
+fn archive_valid(bytes: [u8]) -> bool {
+    if bytes.len() < PAGE || bytes.len() > ARCHIVE_SIZE { return false }
+    if bytes[0] != 83u8 || bytes[1] != 84u8 || bytes[2] != 82u8 || bytes[3] != 65u8 { return false }
+    if bytes[4] != 1u8 || bytes[5].to_u64() != PAGE { return false }
+    for i: u64 in 0..8 {
+        if bytes[8 + i] != 255u8 - bytes[i] { return false }
+    }
+    let count = word(bytes, 6).to_u64()
+    if bytes.len() != (count + 1) * PAGE { return false }
+    let previous = 0u16
+    for i: u64 in 0..count {
+        let start = (i + 1) * PAGE
+        let page = bytes[start..start + PAGE]
+        if !valid(page) { return false }
+        let serial = word(page, 0)
+        if i > 0 && distance(serial, previous) != 1 { return false }
+        previous = serial
+    }
+    true
+}
+
+fn item(a: Archive, index: u64) -> Record requires index < a.count {
+    let start = (index + 1) * PAGE
+    decode(a.bytes[start..start + PAGE])
+}
+
+fn push_record(mut a: Archive, r: Record) -> bool {
+    if a.count >= HISTORY { return false }
+    if a.count > 0 && distance(r.serial, item(a, a.count - 1).serial) != 1 { return false }
+    let bytes = encode(r)
+    let start = (a.count + 1) * PAGE
+    for i: u64 in 0..PAGE { a.bytes[start + i] = bytes[i] }
+    a.count = a.count + 1
+    refresh_header(mut a)
+    true
+}

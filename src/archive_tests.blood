@@ -1,0 +1,26 @@
+namespace strata
+
+test "archive preserves rollover and rejects serial gaps" {
+    let a = archive()
+    assert archive_valid(a.bytes[0..16])
+    assert push_record(mut a, specimen())
+    assert !push_record(mut a, specimen())
+    assert !push_record(mut a, Record { serial: 1u16, reading: sample(1) })
+    assert push_record(mut a, Record { serial: 0u16, reading: sample(2) })
+    assert archive_valid(a.bytes[0..48])
+    assert item(a, 1).reading.tick == 2u16
+    assert !archive_valid(a.bytes[0..47])
+    a.bytes[32] = 1u8
+    a.bytes[39] = 254u8
+    assert !archive_valid(a.bytes[0..48])
+}
+
+test "all header bits are covered" {
+    let a = archive()
+    for i: u64 in 0..128 {
+        let mask = 1u8 << (i % 8)
+        a.bytes[i / 8] = a.bytes[i / 8] ^ mask
+        assert !archive_valid(a.bytes[0..16])
+        a.bytes[i / 8] = a.bytes[i / 8] ^ mask
+    }
+}
