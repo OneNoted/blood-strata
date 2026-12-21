@@ -1,0 +1,26 @@
+namespace strata
+
+test "recover a prefix without orphan data or stale copies" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    assert put_file(mut v, mut m, "/file", [1u8]) is Fault.Ok
+    assert put_file(mut v, mut m, "/file", [2u8]) is Fault.Ok
+    v.bytes[4 * FRAME + 10] = 0u8
+    let bad = mount(v)
+    assert !bad.ok && bad.sealed
+    let out = volume()
+    assert rescue(v, bad, mut out)
+    assert !mount(v).ok
+    let restored = mount(out)
+    assert restored.ok && restored.orphan == 0
+    assert unused(out, 0, BANK_SIZE)
+    assert file_byte(out, restored.bank, restored.table.nodes[1], 0) == 1u8
+}
+
+test "unsealed media offers no trusted snapshot" {
+    let v = volume()
+    let out = volume()
+    assert !rescue(v, mount(v), mut out)
+    assert unused(out, 0, VOLUME_SIZE)
+}

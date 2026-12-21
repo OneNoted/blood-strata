@@ -1,0 +1,30 @@
+namespace strata
+
+fn rescue(v: Volume, source: Mount, mut out: Volume) -> bool {
+    if !source.sealed || source.next == 0 { return false }
+    let base = source.bank.base
+    for i: u64 in 0..source.next * FRAME { out.bytes[base + i] = v.bytes[base + i] }
+    let prefix = mount(out)
+    if !prefix.ok || prefix.bank.base != base { return false }
+    if !(compact(mut out, mut prefix) is Fault.Ok) { return false }
+    for i: u64 in 0..BANK_SIZE { out.bytes[base + i] = 255u8 }
+    mount(out).ok
+}
+
+fn rescue_command(v: Volume, arg: str, dest: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let bank = decimal(arg)
+    if bank > 1 {
+        std.sys.Stdio.eprintln("expected bank 0 or 1")
+        return 2u8
+    }
+    let source = scan_bank(v, probe(v, bank * BANK_SIZE))
+    let out = volume()
+    if !rescue(v, source, mut out) {
+        std.sys.Stdio.eprintln("cannot recover ${diagnosis(source)}")
+        return 3u8
+    }
+    write_new(dest, out.bytes)?
+    std.sys.Stdio.println("recovered through slot ${source.next - 1} from bank $bank")
+    if !source.ok { std.sys.Stdio.eprintln("omitted suffix from ${diagnosis(source)}") }
+    0u8
+}

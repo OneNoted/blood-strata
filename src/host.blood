@@ -58,13 +58,14 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
         std.sys.Stdio.println(audit(v))
         return 0u8
     }
+    let a = std.sys.Env.arg(pos + 1) ?? ""
+    let b = std.sys.Env.arg(pos + 2) ?? ""
+    if cmd == "rescue" { return rescue_command(v, a, b)? }
     let m = mount(v)
     if !m.ok {
         std.sys.Stdio.eprintln(diagnosis(m))
         return 3u8
     }
-    let a = std.sys.Env.arg(pos + 1) ?? ""
-    let b = std.sys.Env.arg(pos + 2) ?? ""
     let issue = execute(mut v, mut m, cmd, a, b)?
     if issue is Fault.Abort { std.sys.Stdio.eprintln("session discarded"); return 0u8 }
     if !(issue is Fault.Ok) && !(issue is Fault.Cut) {
