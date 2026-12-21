@@ -22,3 +22,29 @@ fn spi_command(f: Flash, r: Reading, budget: u64, cmd: str) -> u8 needs { std.sy
     }
     0u8
 }
+
+fn verify_command(mut f: Flash, path: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+    let stat = std.sys.Fs.stat(path) ?? {
+        std.sys.Stdio.eprintln("cannot stat $path")
+        return 4u8
+    }
+    if stat.len == 0 || stat.len > TRACE_SIZE {
+        std.sys.Stdio.eprintln("expected 1..$TRACE_SIZE samples")
+        return 2u8
+    }
+    let raw = std.sys.Fs.read(path) ?? {
+        std.sys.Stdio.eprintln("cannot read $path")
+        return 4u8
+    }
+    let result = spi_verify(mut f.bytes, raw.view_of())
+    if result != 0u32 {
+        if result.to_u64() == raw.len() + 1 {
+            std.sys.Stdio.eprintln("capture ended during an operation")
+        } else {
+            std.sys.Stdio.eprintln("invalid sample $result")
+        }
+        return 3u8
+    }
+    std.sys.Stdio.println(hex_image(f))
+    0u8
+}
