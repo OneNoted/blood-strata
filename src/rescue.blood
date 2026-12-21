@@ -11,13 +11,45 @@ fn rescue(v: Volume, source: Mount, mut out: Volume) -> bool {
     mount(out).ok
 }
 
+copy struct Checkpoint { bank: u64, slot: u64, valid: bool }
+
+fn checkpoint(arg: str) -> Checkpoint {
+    let invalid = Checkpoint { bank: 0, slot: 0, valid: false }
+    if arg.len == 0 || arg.len > 5 || (arg.byte(0) != 48u8 && arg.byte(0) != 49u8) { return invalid }
+    let bank = arg.byte(0).to_u64() - 48
+    if arg.len == 1 { return Checkpoint { bank: bank, slot: FRAMES, valid: true } }
+    if arg.len < 3 || arg.byte(1) != 64u8 { return invalid }
+    let slot: u64 = 0
+    for i: u64 in 2..arg.len {
+        let c = arg.byte(i)
+        if c < 48u8 || c > 57u8 { return invalid }
+        slot = slot * 10 + c.to_u64() - 48
+    }
+    Checkpoint { bank: bank, slot: slot, valid: slot < FRAMES }
+}
+
+fn checkpoint_mount(v: Volume, point: Checkpoint) -> Mount requires point.valid {
+    let root = probe(v, point.bank * BANK_SIZE)
+    if point.slot == FRAMES { return scan_bank(v, root) }
+    let m = scan_until(v, root, point.slot + 1)
+    let at = frame_address(root.bank, point.slot)
+    let committed = frame_ok(v, root.bank, point.slot) && v.bytes[at + 1] != DATA
+    if !m.ok || m.next != point.slot + 1 || !committed { m.sealed = false }
+    m
+}
+
 fn rescue_command(v: Volume, arg: str, dest: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
-    let bank = decimal(arg)
-    if bank > 1 {
-        std.sys.Stdio.eprintln("expected bank 0 or 1")
+    let point = checkpoint(arg)
+    if !point.valid {
+        std.sys.Stdio.eprintln("expected BANK or BANK@SLOT")
         return 2u8
     }
-    let source = scan_bank(v, probe(v, bank * BANK_SIZE))
+    let bank = point.bank
+    let source = checkpoint_mount(v, point)
+    if !source.sealed && point.slot != FRAMES {
+        std.sys.Stdio.eprintln("checkpoint must end at a valid namespace commit at or after the snapshot")
+        return 3u8
+    }
     let out = volume()
     if !rescue(v, source, mut out) {
         std.sys.Stdio.eprintln("cannot recover ${diagnosis(source)}")

@@ -24,3 +24,31 @@ test "unsealed media offers no trusted snapshot" {
     assert !rescue(v, mount(v), mut out)
     assert unused(out, 0, VOLUME_SIZE)
 }
+
+test "historical restore needs an exact commit boundary" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    assert put_file(mut v, mut m, "/file", [1u8]) is Fault.Ok
+    assert unlink(mut v, mut m, "/file") is Fault.Ok
+    assert !checkpoint_mount(v, checkpoint("0@1")).sealed
+    assert !checkpoint_mount(v, checkpoint("0@4")).sealed
+    let out = volume()
+    assert rescue(v, checkpoint_mount(v, checkpoint("0@2")), mut out)
+    assert resolve(mount(out).table, "/file").id == 1
+    assert !checkpoint("0@128").valid
+    assert !checkpoint("0@").valid
+    assert !checkpoint("1@1x").valid
+    assert !checkpoint("2").valid
+}
+
+test "snapshot cannot be split" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    assert make_dir(mut v, mut m, "/one") is Fault.Ok
+    assert make_dir(mut v, mut m, "/two") is Fault.Ok
+    assert compact(mut v, mut m) is Fault.Ok
+    assert !checkpoint_mount(v, checkpoint("1@1")).sealed
+    assert checkpoint_mount(v, checkpoint("1@2")).sealed
+}

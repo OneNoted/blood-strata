@@ -111,7 +111,7 @@ fn mutation(cmd: str) -> bool {
 
 fn fs_usage(interactive: bool) -> str {
     let out = if interactive { "pwd | cd DIR | ls [DIR] | help" } else {
-        "usage: strata fs IMAGE COMMAND\n  init | audit | history BANK | rescue BANK NEW_IMAGE | shell | ls DIR | cut BYTES MUTATION"
+        "usage: strata fs IMAGE COMMAND\n  init | audit | history BANK | rescue BANK[@SLOT] NEW_IMAGE | shell | ls DIR | cut BYTES MUTATION"
     }
     out.push("\n  check | compact | mkdir DIR | mv OLD NEW | rm PATH")
     out.push("\n  write PATH TEXT | put HOST PATH | cat PATH")

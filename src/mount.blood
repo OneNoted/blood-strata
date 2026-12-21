@@ -18,15 +18,19 @@ fn mount(v: Volume) -> Mount {
 }
 
 fn scan_bank(v: Volume, root: Selection) -> Mount {
+    scan_until(v, root, FRAMES)
+}
+
+fn scan_until(v: Volume, root: Selection, end: u64) -> Mount requires end > 0 && end <= FRAMES {
     let m = Mount {
         damage: if root.conflict { Damage.Conflict } else { Damage.Header },
         sealed: root.valid && root.snapshot == 0,
         table: catalog(), bank: root.bank, next: 0,
         torn: 0, orphan: 0, ok: false
     }
-    if !root.valid { return m }
+    if !root.valid || end <= root.snapshot { return m }
     let pending: u64 = 0
-    for slot: u64 in 1..FRAMES {
+    for slot: u64 in 1..end {
         m.next = slot
         let at = frame_address(m.bank, slot)
         if unused(v, at, FRAME) {
@@ -61,7 +65,7 @@ fn scan_bank(v: Volume, root: Selection) -> Mount {
         }
     }
     m.damage = Damage.Clean
-    m.next = FRAMES
+    m.next = end
     m.ok = true
     m
 }
