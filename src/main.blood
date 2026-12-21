@@ -49,7 +49,7 @@ fn end_args(at: u64) -> bool needs { std.sys.Env } {
 
 fn usage() -> str {
     let out = "usage: strata COMMAND"
-    out.push("\n  fs IMAGE init | check             manage a raw 64 KiB volume")
+    out.push("\n  fs IMAGE COMMAND                  manage a raw 64 KiB volume")
     out.push("\n  geometry | blank                  show partition sizes or emit empty HEX")
     out.push("\n  inspect HEX                       list committed samples oldest first")
     out.push("\n  map HEX                           diagnose each physical page")
