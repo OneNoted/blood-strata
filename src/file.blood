@@ -18,15 +18,16 @@ fn commit_change(mut v: Volume, mut m: Mount, c: Change, data: [u8]) -> Fault {
     if !(issue is Fault.Ok) { return issue }
     if data.len() != c.size { return Fault.Corrupt }
     let count = parts(c.size)
-    if m.next + count >= FRAMES { return Fault.NoSpace }
-    m.ok = false
-    for part: u64 in 0..count {
-        let start = part * CHUNK
-        let end = if start + CHUNK > c.size { c.size } else { start + CHUNK }
-        if !write_chunk(mut v, m.bank, m.next + part, c.id, part, data[start..end]) { return Fault.Cut }
+    if m.next + count >= FRAMES {
+        let desired = catalog()
+        for id: u64 in 0..INODES { desired.nodes[id] = m.table.nodes[id] }
+        apply_change(mut desired, c, count)
+        let updated = if c.op == PUT { c.id } else { 0 }
+        return rebuild(mut v, mut m, desired, updated, data)
     }
+    m.ok = false
+    if !write_edit(mut v, m.bank, m.next, c, data) { return Fault.Cut }
     let slot = m.next + count
-    if !write_change(mut v, m.bank, slot, c) { return Fault.Cut }
     apply_change(mut m.table, c, slot)
     m.next = slot + 1
     m.ok = true
@@ -53,4 +54,14 @@ fn read_range(v: Volume, m: Mount, id: u64, offset: u64, mut out: [u8]) -> u64 {
     let size = if n.size - offset < out.len() { n.size - offset } else { out.len() }
     for i: u64 in 0..size { out[i] = file_byte(v, m.bank, n, offset + i) }
     size
+}
+
+fn write_edit(mut v: Volume, bank: Bank, slot: u64, c: Change, data: [u8]) -> bool {
+    let count = parts(c.size)
+    for part: u64 in 0..count {
+        let start = part * CHUNK
+        let end = if start + CHUNK > c.size { c.size } else { start + CHUNK }
+        if !write_chunk(mut v, bank, slot + part, c.id, part, data[start..end]) { return false }
+    }
+    write_change(mut v, bank, slot + count, c)
 }

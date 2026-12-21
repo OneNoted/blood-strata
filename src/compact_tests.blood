@@ -32,3 +32,23 @@ test "interrupted collection and erase leave old bank mountable" {
     assert restored.ok
     assert resolve(restored.table, "/stable").id == 1
 }
+
+test "full live volume permits replacement and removal without reserve space" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    assert put_file(mut v, mut m, "/full", [1u8; 15120]) is Fault.Ok
+    assert m.next == FRAMES
+    assert make_dir(mut v, mut m, "/extra") is Fault.NoSpace
+    assert v.erased_bytes == 0
+    assert put_file(mut v, mut m, "/full", [2u8; 15120]) is Fault.Ok
+    assert file_byte(v, m.bank, m.table.nodes[1], 15119) == 2u8
+    v.budget = 5000
+    assert unlink(mut v, mut m, "/full") is Fault.Cut
+    assert m.table.nodes[1].live
+    assert mount(v).table.nodes[1].live
+    v.budget = UNLIMITED
+    assert unlink(mut v, mut m, "/full") is Fault.Ok
+    assert m.next == 1
+    assert !mount(v).table.nodes[1].live
+}

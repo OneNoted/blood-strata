@@ -23,18 +23,26 @@ priv fn copy_entry(mut v: Volume, source: Bank, target: Bank, n: Node, id: u64, 
 
 fn compact(mut v: Volume, mut m: Mount) -> Fault {
     if !m.ok { return Fault.Corrupt }
+    rebuild(mut v, mut m, m.table, 0, [0u8; 0])
+}
+
+fn rebuild(mut v: Volume, mut m: Mount, desired: Catalog, updated: u64, data: [u8]) -> Fault {
+    let total = live_frames(desired)
+    if total >= FRAMES { return Fault.NoSpace }
     let target = successor(m.bank)
     if !prepare(mut v, target) { return Fault.Cut }
     let done = [false; 64]
     done[0] = true
     let slot: u64 = 1
-    let total = live_frames(m.table)
     while slot <= total {
         let before = slot
         for id: u64 in 1..INODES {
-            let n = m.table.nodes[id]
+            let n = desired.nodes[id]
             if n.live && !done[id] && done[n.parent] {
-                if !copy_entry(mut v, m.bank, target, n, id, slot) { return Fault.Cut }
+                if id == updated {
+                    let c = Change { op: PUT, id: id, parent: n.parent, name: n.name, size: n.size }
+                    if !write_edit(mut v, target, slot, c, data) { return Fault.Cut }
+                } else if !copy_entry(mut v, m.bank, target, n, id, slot) { return Fault.Cut }
                 slot = slot + 1 + parts(n.size)
                 done[id] = true
             }
