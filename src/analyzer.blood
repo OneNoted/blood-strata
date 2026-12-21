@@ -30,6 +30,7 @@ fn capture_pins(mut b: Bench, flags: u8) -> bool {
 }
 
 fn signal(mut b: Bench, pins: u8) -> bool {
+    if b.length == TRACE_SIZE { b.overflow = true; return false }
     if b.overflow || b.cut || !drive(mut b.link, pins) { return false }
     capture_pins(mut b, 0u8)
 }

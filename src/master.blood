@@ -1,0 +1,42 @@
+namespace strata
+
+fn arm_write(mut b: Bench) -> bool {
+    if !start_spi(mut b, WREN) || !finish_spi(mut b) { return false }
+    read_status(mut b) == 2u8
+}
+
+priv fn progress(mut b: Bench) -> bool {
+    if b.budget == 0 {
+        reset_wire(mut b.link)
+        b.cut = true
+        capture_pins(mut b, RESET)
+        return false
+    }
+    if !step(mut b.link.bus.chip) { return false }
+    b.budget = b.budget - 1
+    capture_pins(mut b, PROGRESS)
+}
+
+fn await_spi(mut b: Bench, limit: u64) -> bool {
+    for i: u64 in 0..limit {
+        if read_status(mut b) != 1u8 { return false }
+        if !progress(mut b) { return false }
+    }
+    read_status(mut b) == 0u8
+}
+
+fn spi_program(mut b: Bench, address: u64, bytes: [u8]) -> bool {
+    if address >= CAPACITY || bytes.len() == 0 || bytes.len() > PAGE - address % PAGE { return false }
+    if !arm_write(mut b) || !addressed(mut b, PP, address) { return false }
+    for i: u64 in 0..bytes.len() {
+        transfer(mut b, bytes[i])
+        if b.link.broken || b.overflow { return false }
+    }
+    finish_spi(mut b) && await_spi(mut b, bytes.len())
+}
+
+fn spi_erase(mut b: Bench, address: u64) -> bool {
+    if address >= CAPACITY || address % BLOCK != 0 { return false }
+    if !arm_write(mut b) || !addressed(mut b, SE, address) { return false }
+    finish_spi(mut b) && await_spi(mut b, BLOCK)
+}
