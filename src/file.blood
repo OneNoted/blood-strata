@@ -1,0 +1,56 @@
+namespace strata
+
+fn path_fault(p: Path) -> Fault {
+    if p.error is PathError.MissingParent { return Fault.Parent }
+    if p.error is PathError.NotDirectory { return Fault.NotDirectory }
+    if p.error is PathError.Invalid { return Fault.BadPath }
+    Fault.Ok
+}
+
+fn plan_create(t: Catalog, p: Path, op: u8, size: u64) -> Change {
+    let id = if p.id == INODES { free_id(t) } else { p.id }
+    Change { op: op, id: id, parent: p.parent, name: p.name, size: size }
+}
+
+fn commit_change(mut v: Volume, mut m: Mount, c: Change, data: [u8]) -> Fault {
+    if !m.ok { return Fault.Corrupt }
+    let issue = check_change(m.table, c)
+    if !(issue is Fault.Ok) { return issue }
+    if data.len() != c.size { return Fault.Corrupt }
+    let count = parts(c.size)
+    if m.next + count >= FRAMES { return Fault.NoSpace }
+    m.ok = false
+    for part: u64 in 0..count {
+        let start = part * CHUNK
+        let end = if start + CHUNK > c.size { c.size } else { start + CHUNK }
+        if !write_chunk(mut v, m.bank, m.next + part, c.id, part, data[start..end]) { return Fault.Cut }
+    }
+    let slot = m.next + count
+    if !write_change(mut v, m.bank, slot, c) { return Fault.Cut }
+    apply_change(mut m.table, c, slot)
+    m.next = slot + 1
+    m.ok = true
+    Fault.Ok
+}
+
+fn put_file(mut v: Volume, mut m: Mount, path: str, data: [u8]) -> Fault {
+    let p = resolve(m.table, path)
+    let issue = path_fault(p)
+    if !(issue is Fault.Ok) { return issue }
+    let c = plan_create(m.table, p, PUT, data.len())
+    commit_change(mut v, mut m, c, data)
+}
+
+fn file_byte(v: Volume, bank: Bank, node: Node, offset: u64) -> u8 requires offset < node.size {
+    let at = frame_address(bank, node.first + offset / CHUNK)
+    v.bytes[at + 7 + offset % CHUNK]
+}
+
+fn read_range(v: Volume, m: Mount, id: u64, offset: u64, mut out: [u8]) -> u64 {
+    if !m.ok || id >= INODES { return 0 }
+    let n = m.table.nodes[id]
+    if !n.live || n.dir || offset >= n.size { return 0 }
+    let size = if n.size - offset < out.len() { n.size - offset } else { out.len() }
+    for i: u64 in 0..size { out[i] = file_byte(v, m.bank, n, offset + i) }
+    size
+}
