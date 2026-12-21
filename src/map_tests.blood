@@ -1,0 +1,16 @@
+namespace strata
+
+test "page diagnostics distinguish marker, tag and pair damage" {
+    let f = blank()
+    assert page_state(f, 0) == "erased"
+    assert program(mut f, 0, [0u8])
+    assert page_state(f, 0) == "uncommitted"
+    assert program(mut f, 15, [1u8])
+    assert page_state(f, 0) == "partial-marker"
+    assert program(mut f, 15, [0u8])
+    assert page_state(f, 0) == "bad-tag"
+    plant(mut f, 16, 5u16)
+    assert page_state(f, 16) == "committed"
+    assert program(mut f, 16, [0u8])
+    assert page_state(f, 16) == "bad-pair"
+}

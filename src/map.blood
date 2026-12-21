@@ -1,0 +1,22 @@
+namespace strata
+
+fn page_state(f: Flash, address: u64) -> str requires address < CAPACITY && address % PAGE == 0 {
+    if erased(f, address, PAGE) { return "erased" }
+    let bytes = f.bytes[address..address + PAGE]
+    if bytes[15] == 255u8 { return "uncommitted" }
+    if bytes[15] != 0u8 { return "partial-marker" }
+    if bytes[14] != 83u8 { return "bad-tag" }
+    if !valid(bytes) { return "bad-pair" }
+    "committed"
+}
+
+fn page_map(f: Flash) -> str {
+    let out = "block address state"
+    for slot: u64 in 0..SLOTS {
+        let address = slot * PAGE
+        out.push("\n${address / BLOCK} $address ${page_state(f, address)}")
+        let bytes = f.bytes[address..address + PAGE]
+        if valid(bytes) { out.push(" serial=${decode(bytes).serial}") }
+    }
+    out
+}

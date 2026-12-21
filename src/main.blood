@@ -3,12 +3,17 @@ namespace strata
 fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let cmd = std.sys.Env.arg(0) ?? "--help"
     let text = std.sys.Env.arg(1) ?? ""
-    if (cmd == "inspect" && !(std.sys.Env.arg(2) is std.Option.Some { .. })) || (cmd == "append" && !(std.sys.Env.arg(6) is std.Option.Some { .. })) {
+    let read_only = cmd == "inspect" || cmd == "map"
+    if (read_only && !(std.sys.Env.arg(2) is std.Option.Some { .. })) || (cmd == "append" && !(std.sys.Env.arg(6) is std.Option.Some { .. })) {
         if !image_ok(text) {
             std.sys.Stdio.eprintln("expected 512 hex digits, invalid at flash address ${invalid_at(text)}")
             return 2u8
         }
         let f = load_image(text)
+        if cmd == "map" {
+            std.sys.Stdio.println(page_map(f))
+            return 0u8
+        }
         let index = recover(f)
         if index.ambiguous {
             std.sys.Stdio.eprintln("duplicate or inconsistent serials")
@@ -26,7 +31,7 @@ fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         std.sys.Stdio.println("bytes=$CAPACITY block=$BLOCK page=$PAGE")
         return 0u8
     }
-    std.sys.Stdio.println("usage: strata geometry | blank | inspect HEX | append HEX SENSOR TICK VALUE [BUDGET]")
+    std.sys.Stdio.println("usage: strata geometry | blank | inspect HEX | map HEX | append HEX SENSOR TICK VALUE [BUDGET]")
     if cmd == "--help" { 0u8 } else { 2u8 }
 }
 
