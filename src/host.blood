@@ -60,6 +60,7 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
     }
     let a = std.sys.Env.arg(pos + 1) ?? ""
     let b = std.sys.Env.arg(pos + 2) ?? ""
+    if cmd == "history" { return history_command(v, a) }
     if cmd == "rescue" { return rescue_command(v, a, b)? }
     let m = mount(v)
     if !m.ok {
