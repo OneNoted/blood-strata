@@ -7,7 +7,7 @@ fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     let text = std.sys.Env.arg(1) ?? ""
     if cmd == "replay" && text != "" && end_args(3) { return replay_command(text) }
     let read_only = cmd == "plan" || cmd == "inspect" || cmd == "map"
-    let writing = cmd == "append" || cmd == "spi" || cmd == "trace"
+    let writing = cmd == "append" || cmd == "spi" || cmd == "trace" || cmd == "vcd"
     if (read_only && end_args(2)) || (writing && end_args(6)) {
         if !image_ok(text) {
             std.sys.Stdio.eprintln("expected 512 hex digits, invalid at flash address ${invalid_at(text)}")
@@ -58,6 +58,7 @@ fn usage() -> str {
     out.push("\n  append HEX SENSOR TICK VALUE [BUDGET]")
     out.push("\n  spi HEX SENSOR TICK VALUE [BUDGET]    emit the SPI result image")
     out.push("\n  trace HEX SENSOR TICK VALUE [BUDGET]  emit binary pin samples")
+    out.push("\n  vcd HEX SENSOR TICK VALUE [BUDGET]    emit a VCD waveform")
     out.push("\n  simulate TICKS PERIOD [CUT_PERIOD [ERASE_LIMIT]]")
     out.push("\n  replay FILE [HEX]                 run timestamped CSV events")
     out.push("\nHEX is 512 digits. Writes emit HEX on stdout and diagnostics on stderr.")

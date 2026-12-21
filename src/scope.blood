@@ -9,7 +9,9 @@ fn spi_command(f: Flash, r: Reading, budget: u64, cmd: str) -> u8 needs { std.sy
         return 3u8
     }
     if b.cut { std.sys.Stdio.eprintln("power cut after $budget bytes") }
-    if cmd == "trace" {
+    if cmd == "vcd" {
+        std.sys.Stdio.print(waveform(b.trace[0..b.length]))
+    } else if cmd == "trace" {
         try {
             std.sys.Stdio.write_out(b.trace[0..b.length])?
         } catch {
