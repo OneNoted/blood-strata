@@ -1,0 +1,9 @@
+namespace strata
+
+test "report oldest first through rollover and count dirty pages" {
+    let f = blank()
+    plant(mut f, 240, 65535u16)
+    plant(mut f, 0, 0u16)
+    assert program(mut f, 16, [1u8])
+    assert report(f, recover(f)) == "committed=2 blank=13 dirty=1\naddress serial sensor tick value\n240 65535 13 12345 32768\n0 0 13 12345 32768"
+}

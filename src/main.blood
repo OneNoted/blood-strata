@@ -1,17 +1,34 @@
 namespace strata
 
-pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemStdio } {
-        let cmd = std.sys.Env.arg(0) ?? "--help"
-        if cmd == "blank" {
-            std.sys.Stdio.println(hex_image(blank()))
-            return 0u8
+fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let cmd = std.sys.Env.arg(0) ?? "--help"
+    let text = std.sys.Env.arg(1) ?? ""
+    if cmd == "inspect" && !(std.sys.Env.arg(2) is std.Option.Some { .. }) {
+        if !image_ok(text) {
+            std.sys.Stdio.eprintln("expected 512 hex digits, invalid at flash address ${invalid_at(text)}")
+            return 2u8
         }
-        if cmd == "geometry" {
-            std.sys.Stdio.println("bytes=$CAPACITY block=$BLOCK page=$PAGE")
-            return 0u8
+        let f = load_image(text)
+        let index = recover(f)
+        if index.ambiguous {
+            std.sys.Stdio.eprintln("duplicate or inconsistent serials")
+            return 3u8
         }
-        std.sys.Stdio.println("usage: strata geometry | blank")
-        if cmd == "--help" { 0u8 } else { 2u8 }
+        std.sys.Stdio.println(report(f, index))
+        return 0u8
     }
+    if cmd == "blank" && !(std.sys.Env.arg(1) is std.Option.Some { .. }) {
+        std.sys.Stdio.println(hex_image(blank()))
+        return 0u8
+    }
+    if cmd == "geometry" && !(std.sys.Env.arg(1) is std.Option.Some { .. }) {
+        std.sys.Stdio.println("bytes=$CAPACITY block=$BLOCK page=$PAGE")
+        return 0u8
+    }
+    std.sys.Stdio.println("usage: strata geometry | blank | inspect HEX")
+    if cmd == "--help" { 0u8 } else { 2u8 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio } { dispatch() }
 }

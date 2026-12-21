@@ -1,0 +1,19 @@
+namespace strata
+
+fn report(f: Flash, index: Index) -> str requires !index.ambiguous {
+    let free: u64 = 0
+    for i: u64 in 0..SLOTS {
+        if erased(f, i * PAGE, PAGE) { free = free + 1 }
+    }
+    let out = "committed=${index.count} blank=$free dirty=${SLOTS - free - index.count}"
+    out.push("\naddress serial sensor tick value")
+    for i: u64 in 0..SLOTS {
+        let address = index.by_age[SLOTS - 1 - i]
+        if address < CAPACITY {
+            let item = decode(f.bytes[address..address + PAGE])
+            let r = item.reading
+            out.push("\n$address ${item.serial} ${r.sensor} ${r.tick} ${r.value}")
+        }
+    }
+    out
+}
