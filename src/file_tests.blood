@@ -31,3 +31,14 @@ test "file replacement keeps the old extent until metadata commit" {
     assert restored.table.nodes[1].size == 1
     assert file_byte(v, restored.bank, restored.table.nodes[1], 0) == 99u8
 }
+
+test "exact transaction budget succeeds without spending another byte" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    v.budget = 512
+    assert put_file(mut v, mut m, "/value", [25u8]) is Fault.Ok
+    assert v.budget == 0
+    assert rename_entry(mut v, mut m, "/value", "/other") is Fault.Cut
+    assert resolve(mount(v).table, "/value").id == 1
+}

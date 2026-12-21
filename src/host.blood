@@ -20,13 +20,23 @@ fn space(m: Mount) -> str requires m.ok {
 
 fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     let path = std.sys.Env.arg(1) ?? ""
-    let cmd = std.sys.Env.arg(2) ?? ""
+    let inject = (std.sys.Env.arg(2) ?? "") == "cut"
+    let pos: u64 = if inject { 4 } else { 2 }
+    let cmd = std.sys.Env.arg(pos) ?? ""
     let argc = arity(cmd)
-    if path == "" || argc > 2 || end_args(2 + argc) || !end_args(3 + argc) {
-        std.sys.Stdio.eprintln("usage: strata fs IMAGE init | check | compact | ls DIR | mkdir DIR | rm PATH | mv OLD NEW | put HOST PATH | write PATH TEXT | cat PATH")
+    if path == "" || argc > 2 || end_args(pos + argc) || !end_args(pos + 1 + argc) {
+        std.sys.Stdio.eprintln("usage: strata fs IMAGE [cut BYTES] init | check | compact | ls DIR | mkdir DIR | rm PATH | mv OLD NEW | put HOST PATH | write PATH TEXT | cat PATH")
         return 2u8
     }
     let v = volume()
+    if inject {
+        let n = decimal(std.sys.Env.arg(3) ?? "")
+        if n > 65535 || cmd == "init" || cmd == "ls" || cmd == "cat" || cmd == "check" {
+            std.sys.Stdio.eprintln("cut requires a byte count 0..65535 and an existing volume mutation")
+            return 2u8
+        }
+        v.budget = n
+    }
     if cmd == "init" {
         if !seal(mut v, Bank { base: 0, generation: 1u16 }, 0) { return 3u8 }
         write_new(path, v.bytes)?
@@ -45,10 +55,10 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
         std.sys.Stdio.eprintln("invalid filesystem at slot ${m.next}")
         return 3u8
     }
-    let a = std.sys.Env.arg(3) ?? ""
-    let b = std.sys.Env.arg(4) ?? ""
+    let a = std.sys.Env.arg(pos + 1) ?? ""
+    let b = std.sys.Env.arg(pos + 2) ?? ""
     let issue = execute(mut v, mut m, cmd, a, b)?
-    if !(issue is Fault.Ok) {
+    if !(issue is Fault.Ok) && !(issue is Fault.Cut) {
         std.sys.Stdio.eprintln("$cmd: ${fault_message(issue)}")
         return 3u8
     }
@@ -56,6 +66,10 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
         let tmp = "$path.strata-new"
         write_new(tmp, v.bytes)?
         std.sys.Fs.rename(tmp, path)?
+    }
+    if issue is Fault.Cut {
+        std.sys.Stdio.eprintln("power cut after ${v.programmed} program bytes and ${v.erased_bytes} erase bytes")
+        return 5u8
     }
     0u8
 }
