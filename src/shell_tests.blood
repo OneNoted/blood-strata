@@ -9,3 +9,13 @@ test "listing scopes names and sizes to the chosen directory" {
     assert listing(m.table, 0) == "dir 0 data\n"
     assert listing(m.table, 1) == "file 250 readings\n"
 }
+
+test "cut injection is restricted to image edits" {
+    assert mutation("ingest")
+    assert mutation("compact")
+    assert mutation("retain")
+    assert !mutation("init")
+    assert !mutation("stats")
+    assert !mutation("shell")
+    assert !mutation("unknown")
+}

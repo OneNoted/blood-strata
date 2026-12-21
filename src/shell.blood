@@ -103,3 +103,21 @@ fn execute(mut v: Volume, mut m: Mount, cmd: str, a: str, b: str) -> Fault needs
     std.sys.Stdio.print(listing(m.table, p.id))
     Fault.Ok
 }
+
+fn mutation(cmd: str) -> bool {
+    cmd == "compact" || cmd == "mkdir" || cmd == "mv" || cmd == "rm" ||
+        cmd == "put" || cmd == "write" || cmd == "ingest" || cmd == "retain"
+}
+
+fn fs_usage(interactive: bool) -> str {
+    let out = if interactive { "pwd | cd DIR | ls [DIR] | help" } else {
+        "usage: strata fs IMAGE COMMAND\n  init | shell | ls DIR | cut BYTES MUTATION"
+    }
+    out.push("\n  check | compact | mkdir DIR | mv OLD NEW | rm PATH")
+    out.push("\n  write PATH TEXT | put HOST PATH | cat PATH")
+    out.push("\n  ingest PATH HEX | retain PATH COUNT | ring PATH")
+    out.push("\n  samples PATH | sensor PATH ID | since PATH SERIAL")
+    out.push("\n  stats PATH | windows PATH TICKS")
+    if interactive { out.push("\ncommit saves and exits. abort or EOF discards changes.") }
+    out
+}
