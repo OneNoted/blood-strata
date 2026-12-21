@@ -22,3 +22,20 @@ test "zero wear budget stalls only when recycling begins" {
     assert result.log.count == DEPTH
     assert result.log.dropped == 1
 }
+
+test "time ties apply in input order without implicit polling" {
+    let run = start_run(10)
+    assert apply_row(mut run, Row { at: 5, event: Event.Sample, reading: sample(1) })
+    assert apply_row(mut run, Row { at: 5, event: Event.Blackout, reading: sample(0) })
+    assert apply_row(mut run, Row { at: 5, event: Event.Sample, reading: sample(2) })
+    assert run.log.lost == 1
+    assert run.busy == 0
+    assert advance(mut run, 20)
+    assert run.log.active
+    assert run.log.committed == 0
+    assert !advance(mut run, 19)
+    assert run.now == 20
+    assert advance(mut run, 21)
+    assert run.log.committed == 1
+    assert decode(run.log.writer.chip.flash.bytes[0..16]).reading.tick == 2u16
+}
