@@ -1,0 +1,48 @@
+namespace strata
+
+fn write_chunk(mut v: Volume, bank: Bank, slot: u64, id: u64, part: u64, bytes: [u8]) -> bool {
+    if bytes.len() > CHUNK || slot >= FRAMES || part >= FRAMES || id >= INODES { return false }
+    let b = fresh_frame(bank, slot, DATA, id.to_u8())
+    b[6] = part.to_u8()
+    for i: u64 in 0..bytes.len() { b[7 + i] = bytes[i] }
+    publish(mut v, bank, mut b)
+}
+
+fn write_change(mut v: Volume, bank: Bank, slot: u64, c: Change) -> bool {
+    if slot >= FRAMES || c.name.size > NAME_MAX { return false }
+    let b = fresh_frame(bank, slot, c.op, c.id.to_u8())
+    b[6] = c.parent.to_u8()
+    b[7] = c.name.size.to_u8()
+    b[8] = c.size.to_u8()
+    b[9] = (c.size >> 8).to_u8()
+    for i: u64 in 0..c.name.size { b[10 + i] = c.name.bytes[i] }
+    publish(mut v, bank, mut b)
+}
+
+fn read_change(v: Volume, bank: Bank, slot: u64) -> Change {
+    let at = frame_address(bank, slot)
+    let name = no_name()
+    name.size = v.bytes[at + 7].to_u64()
+    if name.size <= NAME_MAX {
+        for i: u64 in 0..name.size { name.bytes[i] = v.bytes[at + 10 + i] }
+    }
+    Change {
+        op: v.bytes[at + 1], id: v.bytes[at + 5].to_u64(),
+        parent: v.bytes[at + 6].to_u64(), name: name,
+        size: word(v.bytes, at + 8).to_u64()
+    }
+}
+
+fn extent_ok(v: Volume, bank: Bank, slot: u64, c: Change) -> bool {
+    let count = parts(c.size)
+    if count >= slot { return false }
+    for i: u64 in 0..count {
+        let block = slot - count + i
+        if !frame_ok(v, bank, block) { return false }
+        let at = frame_address(bank, block)
+        if v.bytes[at + 1] != DATA || v.bytes[at + 5].to_u64() != c.id || v.bytes[at + 6].to_u64() != i {
+            return false
+        }
+    }
+    true
+}
