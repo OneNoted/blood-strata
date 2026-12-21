@@ -63,6 +63,14 @@ fn recovery_command(v: Volume, cmd: str, arg: str, dest: str) -> u8 needs { std.
         return 3u8
     }
     if !source.ok { std.sys.Stdio.eprintln("omitted suffix from ${diagnosis(source)}") }
+    if cmd == "extract" {
+        let issue = emit_file(v, source, dest)?
+        if !(issue is Fault.Ok) {
+            std.sys.Stdio.eprintln("extract: ${fault_message(issue)}")
+            return 3u8
+        }
+        return 0u8
+    }
     if cmd == "tree" {
         std.sys.Stdio.println(inventory(source))
         return 0u8

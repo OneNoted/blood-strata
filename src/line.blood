@@ -30,7 +30,7 @@ fn parse_line(bytes: [u8]) -> Line {
     } else if cmd == "ls" {
         line.ok = count <= 1
         if count == 0 { line.a = "." }
-    } else if cmd != "tree" && cmd != "compare" && cmd != "history" && cmd != "rescue" && cmd != "audit" && cmd != "init" && cmd != "shell" {
+    } else if mutation(cmd) || archive_query(cmd) || cmd == "check" || cmd == "cat" {
         line.ok = count == arity(cmd)
     }
     line

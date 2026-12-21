@@ -55,7 +55,7 @@ fn archive_query(cmd: str) -> bool {
 
 fn arity(cmd: str) -> u64 {
     if cmd == "tree" || cmd == "history" || cmd == "ring" || cmd == "samples" || cmd == "stats" { return 1 }
-    if cmd == "compare" || cmd == "rescue" || cmd == "windows" || cmd == "retain" || cmd == "sensor" || cmd == "since" { return 2 }
+    if cmd == "extract" || cmd == "compare" || cmd == "rescue" || cmd == "windows" || cmd == "retain" || cmd == "sensor" || cmd == "since" { return 2 }
     if cmd == "audit" || cmd == "shell" || cmd == "init" || cmd == "check" || cmd == "compact" { return 0 }
     if cmd == "cat" || cmd == "ls" || cmd == "mkdir" || cmd == "rm" { return 1 }
     if cmd == "ingest" || cmd == "write" || cmd == "put" || cmd == "mv" { return 2 }
@@ -84,21 +84,11 @@ fn execute(mut v: Volume, mut m: Mount, cmd: str, a: str, b: str) -> Fault needs
         std.sys.Stdio.println(space(m))
         return Fault.Ok
     }
+    if cmd == "cat" { return emit_file(v, m, a)? }
     let p = resolve(m.table, a)
     let issue = path_fault(p)
     if !(issue is Fault.Ok) { return issue }
     if p.id == INODES { return Fault.Missing }
-    if cmd == "cat" {
-        let n = m.table.nodes[p.id]
-        if n.dir { return Fault.IsDirectory }
-        for i: u64 in 0..parts(n.size) {
-            let at = frame_address(m.bank, n.first + i) + 7
-            let left = n.size - i * CHUNK
-            let length = if left < CHUNK { left } else { CHUNK }
-            std.sys.Stdio.write_out(v.bytes[at..at + length])?
-        }
-        return Fault.Ok
-    }
     if !m.table.nodes[p.id].dir { return Fault.NotDirectory }
     std.sys.Stdio.print(listing(m.table, p.id))
     Fault.Ok
@@ -111,7 +101,7 @@ fn mutation(cmd: str) -> bool {
 
 fn fs_usage(interactive: bool) -> str {
     let out = if interactive { "pwd | cd DIR | ls [DIR] | help" } else {
-        "usage: strata fs IMAGE COMMAND\n  init | audit | history BANK | tree BANK[@SLOT] | compare FROM TO | rescue BANK[@SLOT] NEW_IMAGE | shell | ls DIR | cut BYTES MUTATION"
+        "usage: strata fs IMAGE COMMAND\n  init | audit | history BANK | tree BANK[@SLOT] | compare FROM TO\n  extract BANK[@SLOT] PATH | rescue BANK[@SLOT] NEW_IMAGE | shell | ls DIR | cut BYTES MUTATION"
     }
     out.push("\n  check | compact | mkdir DIR | mv OLD NEW | rm PATH")
     out.push("\n  write PATH TEXT | put HOST PATH | cat PATH")
@@ -120,4 +110,20 @@ fn fs_usage(interactive: bool) -> str {
     out.push("\n  stats PATH | windows PATH TICKS")
     if interactive { out.push("\ncommit saves and exits. abort or EOF discards changes.") }
     out
+}
+
+fn emit_file(v: Volume, m: Mount, path: str) -> Fault needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let p = resolve(m.table, path)
+    let issue = path_fault(p)
+    if !(issue is Fault.Ok) { return issue }
+    if p.id == INODES { return Fault.Missing }
+    let n = m.table.nodes[p.id]
+    if n.dir { return Fault.IsDirectory }
+    for i: u64 in 0..parts(n.size) {
+        let at = frame_address(m.bank, n.first + i) + 7
+        let left = n.size - i * CHUNK
+        let length = if left < CHUNK { left } else { CHUNK }
+        std.sys.Stdio.write_out(v.bytes[at..at + length])?
+    }
+    Fault.Ok
 }

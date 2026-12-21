@@ -24,3 +24,10 @@ test "reject extras, nested sessions and bad bytes" {
     assert !parse_line([0u8]).ok
     assert !parse_line([32u8; 4097]).ok
 }
+
+test "recovery commands only run outside staged sessions" {
+    assert !parse_input("extract 0 /name").ok
+    assert !parse_input("rescue 0 output").ok
+    assert !parse_input("compare 0 1").ok
+    assert parse_input("cat /name").ok
+}

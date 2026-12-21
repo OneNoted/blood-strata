@@ -20,6 +20,9 @@ def test_recovery(tmp):
     call(source, "rescue", "1@4", past, status=3)
     call(source, "rescue", "1@3", past)
     check(call(past, "cat", "/folder/x"), b"original")
+    check(call(source, "extract", "1@3", "/folder/x"), b"original")
+    check(call(source, "extract", "1@5", "/folder/x"), b"changed")
+    call(source, "extract", "1@5", "/folder", status=3)
     for slot, offset in [(4, 7), (5, 6), (6, 8)]:
         damaged = clean.copy()
         damaged[32768 + slot * 256 + offset] ^= 1
