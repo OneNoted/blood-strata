@@ -1,0 +1,42 @@
+namespace strata
+
+const SLOTS: u64 = CAPACITY / PAGE
+
+struct Index {
+    count: u64,
+    newest: u16,
+    by_age: [u64; 16],
+    ambiguous: bool
+}
+
+fn distance(a: u16, b: u16) -> u64 {
+    (a.to_u64() + 65536 - b.to_u64()) % 65536
+}
+
+fn recover(f: Flash) -> Index {
+    let index = Index { count: 0, newest: 0u16, by_age: [CAPACITY; 16], ambiguous: false }
+    let serials = [0u16; 16]
+    let addresses = [0u64; 16]
+    for slot: u64 in 0..SLOTS {
+        let address = slot * PAGE
+        let page = f.bytes[address..address + PAGE]
+        if valid(page) {
+            let serial = decode(page).serial
+            if index.count == 0 || distance(serial, index.newest) < 32768 {
+                index.newest = serial
+            }
+            serials[index.count] = serial
+            addresses[index.count] = address
+            index.count = index.count + 1
+        }
+    }
+    for i: u64 in 0..index.count {
+        let age = distance(index.newest, serials[i])
+        if age >= SLOTS || index.by_age[age] != CAPACITY {
+            index.ambiguous = true
+            return index
+        }
+        index.by_age[age] = addresses[i]
+    }
+    index
+}

@@ -1,0 +1,30 @@
+namespace strata
+
+fn plant(mut f: Flash, address: u64, serial: u16) {
+    let record = Record { serial: serial, reading: specimen().reading }
+    assert program(mut f, address, encode(record))
+}
+
+test "index spans rollover and ignores an interrupted program" {
+    let f = blank()
+    plant(mut f, 240, 65535u16)
+    plant(mut f, 0, 0u16)
+    assert program(mut f, 16, [1u8])
+    let index = recover(f)
+    assert !index.ambiguous
+    assert index.count == 2
+    assert index.newest == 0u16
+    assert index.by_age[1] == 240
+}
+
+test "reject duplicates and serials outside a single ring" {
+    let f = blank()
+    plant(mut f, 0, 7u16)
+    plant(mut f, 16, 8u16)
+    plant(mut f, 32, 7u16)
+    assert recover(f).ambiguous
+    assert erase(mut f, 0)
+    plant(mut f, 0, 32768u16)
+    plant(mut f, 16, 0u16)
+    assert recover(f).ambiguous
+}
