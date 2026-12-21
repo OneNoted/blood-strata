@@ -1,0 +1,52 @@
+namespace strata
+
+struct Mount {
+    table: Catalog,
+    bank: Bank,
+    next: u64,
+    torn: u64,
+    orphan: u64,
+    ok: bool
+}
+
+fn mount(v: Volume) -> Mount {
+    let root = select_bank(v)
+    let m = Mount {
+        table: catalog(), bank: root.bank, next: 0,
+        torn: 0, orphan: 0, ok: false
+    }
+    if !root.valid { return m }
+    let pending: u64 = 0
+    for slot: u64 in 1..FRAMES {
+        m.next = slot
+        let at = frame_address(m.bank, slot)
+        if unused(v, at, FRAME) {
+            if slot <= root.snapshot || !unused(v, at + FRAME, BANK_SIZE - (slot + 1) * FRAME) { return m }
+            m.ok = true
+            return m
+        }
+        if v.bytes[at + 255] == 255u8 {
+            if slot <= root.snapshot { return m }
+            m.torn = m.torn + 1
+            pending = 0
+        } else {
+            if !frame_ok(v, m.bank, slot) { return m }
+            if v.bytes[at + 1] == DATA {
+                if v.bytes[at + 6] == 0u8 { pending = 0 }
+                pending = pending + 1
+                m.orphan = m.orphan + 1
+            } else {
+                let c = read_change(v, m.bank, slot)
+                if !(check_change(m.table, c) is Fault.Ok) { return m }
+                if parts(c.size) > pending || !extent_ok(v, m.bank, slot, c) { return m }
+                apply_change(mut m.table, c, slot)
+                m.orphan = m.orphan - parts(c.size)
+                pending = 0
+            }
+        }
+        if slot == root.snapshot && m.orphan > 0 { return m }
+    }
+    m.next = FRAMES
+    m.ok = true
+    m
+}
