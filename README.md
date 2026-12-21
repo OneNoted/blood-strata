@@ -4,12 +4,14 @@ Append sensor records to NOR flash and recover committed readings after a power 
 
 ## Build
 
-Run `sh tools/bootstrap.sh` to build the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter. You need Git, Cargo and Rust with the 2024 edition on Linux.
+Install [mise](https://mise.jdx.dev/), Git and a native linker. The project pins Rust, [Transfusion](https://github.com/AfkaraLP/transfusion), Python and Node. Review and trust the local mise config before installation.
 
 ```sh
-.tools/blood check
-.tools/blood test
-.tools/blood run -- --help
+mise trust
+mise install
+mise run test
+mise run run -- --help
+mise run oracle
 ```
 
 ## Replay a battery monitor
@@ -17,11 +19,11 @@ Run `sh tools/bootstrap.sh` to build the pinned [Transfusion](https://github.com
 The journal models a small NOR partition in RAM. Each command consumes one complete hexadecimal image and writes its result to stdout. Only the CLI allocates strings. The journal and recovery index use fixed arrays.
 
 ```sh
-image=$(.tools/blood run -- blank)
-image=$(.tools/blood run -- append "$image" 3 100 3870)
-image=$(.tools/blood run -- append "$image" 3 110 3850 15)
-image=$(.tools/blood run -- append "$image" 3 120 3840)
-.tools/blood run -- inspect "$image"
+image=$(mise run run -- blank)
+image=$(mise run run -- append "$image" 3 100 3870)
+image=$(mise run run -- append "$image" 3 110 3850 15)
+image=$(mise run run -- append "$image" 3 120 3840)
+mise run run -- inspect "$image"
 ```
 
 The second write loses power immediately before commit. Recovery skips those bytes and reuses the pending serial at the next page.
@@ -38,9 +40,9 @@ Use decimal sensor IDs from 0 to 255. Tick and value are unsigned 16-bit integer
 An optional byte budget from 0 to 80 simulates interruption. A cut exits successfully with a diagnostic on stderr and the interrupted image on stdout. Invalid arguments exit 2. Duplicate serials and serials spanning more than 15 increments exit 3.
 
 ```sh
-.tools/blood run -- inspect "$(cat examples/wrap.hex)"
-.tools/blood run -- inspect "$(cat examples/torn.hex)"
-python3 tools/campaign.py
+mise run run -- inspect "$(cat examples/wrap.hex)"
+mise run run -- inspect "$(cat examples/torn.hex)"
+mise run oracle
 ```
 
 The optional Python campaign independently packs the full image and checks the exact bytes, recovered sequence and retry for every interruption point in a recycling write.
@@ -66,9 +68,8 @@ This simulator assumes one writer, two permitted programs per page, stable reads
 ## WebAssembly
 
 ```sh
-mkdir -p build
-.tools/blood build strata.main --target wasm32-unknown-unknown -o build/strata.wasm
-node tools/compare.mjs
+mise run wasm
+mise run oracle
 ```
 
 The optional Node check compares the module with the CLI. Allocate 256 bytes with `blood_alloc(256, 8)` and populate them with raw bytes. Pass a valid module memory pointer and byte length as the first two arguments of each export.

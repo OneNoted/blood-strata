@@ -6,7 +6,7 @@ const { instance } = await WebAssembly.instantiate(readFileSync("build/strata.wa
 const api = instance.exports
 const ptr = api.blood_alloc(256, 8)
 const image = Buffer.from(api.memory.buffer, ptr, 256)
-const run = (...args) => execFileSync(".tools/blood", ["run", "--", ...args], {
+const run = (...args) => execFileSync("transfusion", ["run", "--", ...args], {
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]
 }).trim()
 

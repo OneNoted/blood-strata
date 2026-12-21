@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def run(*args, expected=0):
-    p = subprocess.run([".tools/blood", "run", "--", *map(str, args)],
+    p = subprocess.run(["transfusion", "run", "--", *map(str, args)],
                        text=True, capture_output=True)
     if p.returncode != expected:
         raise RuntimeError(f"{args[0]} returned {p.returncode}: {p.stderr}")
