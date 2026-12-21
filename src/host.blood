@@ -54,6 +54,10 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
     if raw.len() != VOLUME_SIZE { return 3u8 }
     let bytes = raw.view_of()
     for i: u64 in 0..VOLUME_SIZE { v.bytes[i] = bytes[i] }
+    if cmd == "audit" {
+        std.sys.Stdio.println(audit(v))
+        return 0u8
+    }
     let m = mount(v)
     if !m.ok {
         std.sys.Stdio.eprintln(diagnosis(m))

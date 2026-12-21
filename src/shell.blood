@@ -56,7 +56,7 @@ fn archive_query(cmd: str) -> bool {
 fn arity(cmd: str) -> u64 {
     if cmd == "ring" || cmd == "samples" || cmd == "stats" { return 1 }
     if cmd == "windows" || cmd == "retain" || cmd == "sensor" || cmd == "since" { return 2 }
-    if cmd == "shell" || cmd == "init" || cmd == "check" || cmd == "compact" { return 0 }
+    if cmd == "audit" || cmd == "shell" || cmd == "init" || cmd == "check" || cmd == "compact" { return 0 }
     if cmd == "cat" || cmd == "ls" || cmd == "mkdir" || cmd == "rm" { return 1 }
     if cmd == "ingest" || cmd == "write" || cmd == "put" || cmd == "mv" { return 2 }
     3
@@ -111,7 +111,7 @@ fn mutation(cmd: str) -> bool {
 
 fn fs_usage(interactive: bool) -> str {
     let out = if interactive { "pwd | cd DIR | ls [DIR] | help" } else {
-        "usage: strata fs IMAGE COMMAND\n  init | shell | ls DIR | cut BYTES MUTATION"
+        "usage: strata fs IMAGE COMMAND\n  init | audit | shell | ls DIR | cut BYTES MUTATION"
     }
     out.push("\n  check | compact | mkdir DIR | mv OLD NEW | rm PATH")
     out.push("\n  write PATH TEXT | put HOST PATH | cat PATH")

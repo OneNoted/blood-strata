@@ -1,0 +1,29 @@
+namespace strata
+
+fn bank_summary(v: Volume, base: u64) -> str {
+    let root = probe(v, base)
+    let id = base / BANK_SIZE
+    if !root.valid {
+        if unused(v, base, BANK_SIZE) { return "bank=$id erased" }
+        return "bank=$id invalid header"
+    }
+    let m = scan_bank(v, root)
+    let out = diagnosis(m)
+    out.push(" generation=${m.bank.generation} snapshot=${root.snapshot}")
+    if m.sealed {
+        out.push(" live=${live_frames(m.table)} torn=${m.torn} orphan=${m.orphan}")
+        if !m.ok { out.push(" prefix-only") }
+    } else {
+        out.push(" unusable")
+    }
+    out
+}
+
+fn audit(v: Volume) -> str {
+    let selected = select_bank(v)
+    let out = if selected.valid { "selected=${selected.bank.base / BANK_SIZE}" }
+        else if selected.conflict { "conflicting generations" }
+        else { "no valid header" }
+    out.push("\n${bank_summary(v, 0)}\n${bank_summary(v, BANK_SIZE)}")
+    out
+}

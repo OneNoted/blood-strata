@@ -30,7 +30,7 @@ fn parse_line(bytes: [u8]) -> Line {
     } else if cmd == "ls" {
         line.ok = count <= 1
         if count == 0 { line.a = "." }
-    } else if cmd != "init" && cmd != "shell" {
+    } else if cmd != "audit" && cmd != "init" && cmd != "shell" {
         line.ok = count == arity(cmd)
     }
     line

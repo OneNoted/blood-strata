@@ -10,7 +10,7 @@ fn seal(mut v: Volume, bank: Bank, pages: u64) -> bool {
     publish(mut v, bank, mut h)
 }
 
-priv fn probe(v: Volume, base: u64) -> Selection {
+fn probe(v: Volume, base: u64) -> Selection {
     let generation = word(v.bytes, base + 3)
     let bank = Bank { base: base, generation: generation }
     let pages = v.bytes[base + 6].to_u64()
