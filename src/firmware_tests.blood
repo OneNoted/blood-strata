@@ -1,0 +1,37 @@
+namespace strata
+
+test "firmware publishes a verified page and never exposes a torn payload" {
+    let b = bench(16)
+    assert spi_append(mut b, specimen().reading) == 0u32
+    assert recover(b.link.bus.chip.flash).count == 1
+    assert !b.overflow
+    let cut = bench(15)
+    assert spi_append(mut cut, specimen().reading) == 1u32
+    assert recover(cut.link.bus.chip.flash).count == 0
+}
+
+test "full rotation over SPI agrees with direct writes around phase boundaries" {
+    let budgets = [1u64, 64u64, 79u64, 80u64]
+    for i: u64 in 0..4 {
+        let b = bench(budgets[i])
+        let f = blank()
+        for j: u64 in 0..16 {
+            plant(mut b.link.bus.chip.flash, j * PAGE, j.to_u16())
+            plant(mut f, j * PAGE, j.to_u16())
+        }
+        let done = write_budget(mut f, sample(777), budgets[i])
+        let result = spi_append(mut b, sample(777))
+        assert result == if done { 0u32 } else { 1u32 }
+        assert !b.overflow
+        for k: u64 in 0..CAPACITY { assert f.bytes[k] == b.link.bus.chip.flash.bytes[k] }
+    }
+}
+
+test "ambiguous flash never receives a write enable" {
+    let b = bench(80)
+    plant(mut b.link.bus.chip.flash, 0, 0u16)
+    plant(mut b.link.bus.chip.flash, 16, 0u16)
+    assert spi_append(mut b, sample(1)) == 3u32
+    assert b.budget == 80
+    assert b.length == 4164
+}
