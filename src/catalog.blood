@@ -1,0 +1,81 @@
+namespace strata
+
+const INODES: u64 = 64
+const NAME_MAX: u64 = 31
+
+copy struct Name { bytes: [u8; 31], size: u64 }
+copy struct Node {
+    live: bool,
+    dir: bool,
+    parent: u64,
+    name: Name,
+    first: u64,
+    size: u64
+}
+struct Catalog { nodes: [Node; 64] }
+copy enum PathError { None, Invalid, MissingParent, NotDirectory }
+copy struct Path { parent: u64, name: Name, id: u64, error: PathError }
+
+fn no_name() -> Name { Name { bytes: [0u8; 31], size: 0 } }
+
+fn catalog() -> Catalog {
+    let empty = Node { live: false, dir: false, parent: 0, name: no_name(), first: 0, size: 0 }
+    let table = Catalog { nodes: [empty; 64] }
+    table.nodes[0].live = true
+    table.nodes[0].dir = true
+    table
+}
+
+fn valid_name(name: Name) -> bool {
+    if name.size == 0 || name.size > NAME_MAX { return false }
+    if name.bytes[0] == 46u8 && (name.size == 1 || (name.size == 2 && name.bytes[1] == 46u8)) {
+        return false
+    }
+    for i: u64 in 0..name.size {
+        let c = name.bytes[i]
+        if c < 33u8 || c > 126u8 || c == 47u8 { return false }
+    }
+    true
+}
+
+fn same_name(a: Name, b: Name) -> bool {
+    if a.size != b.size { return false }
+    for i: u64 in 0..a.size {
+        if a.bytes[i] != b.bytes[i] { return false }
+    }
+    true
+}
+
+fn child(table: Catalog, parent: u64, name: Name) -> u64 {
+    for i: u64 in 1..INODES {
+        let n = table.nodes[i]
+        if n.live && n.parent == parent && same_name(n.name, name) { return i }
+    }
+    INODES
+}
+
+fn resolve(table: Catalog, path: str) -> Path {
+    let result = Path { parent: 0, name: no_name(), id: INODES, error: PathError.Invalid }
+    if path.len == 0 || path.byte(0) != 47u8 { return result }
+    if path.len == 1 { return Path { parent: 0, name: no_name(), id: 0, error: PathError.None } }
+    for i: u64 in 1..path.len + 1 {
+        if i == path.len || path.byte(i) == 47u8 {
+            if !valid_name(result.name) { return result }
+            let id = child(table, result.parent, result.name)
+            if i == path.len {
+                result.id = id
+                result.error = PathError.None
+                return result
+            }
+            if id == INODES { result.error = PathError.MissingParent; return result }
+            if !table.nodes[id].dir { result.error = PathError.NotDirectory; return result }
+            result.parent = id
+            result.name = no_name()
+        } else {
+            if result.name.size == NAME_MAX { return result }
+            result.name.bytes[result.name.size] = path.byte(i)
+            result.name.size = result.name.size + 1
+        }
+    }
+    result
+}
