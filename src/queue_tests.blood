@@ -1,0 +1,45 @@
+namespace strata
+
+fn sample(tick: u64) -> Reading {
+    Reading { sensor: 1u8, tick: tick.to_u16(), value: 42u16 }
+}
+
+test "queue wraps without overwriting older readings" {
+    let log = logger()
+    for i: u64 in 0..DEPTH { assert enqueue(mut log, sample(i)) }
+    assert !enqueue(mut log, sample(99))
+    assert service(mut log)
+    assert enqueue(mut log, sample(8))
+    for j: u64 in 1..144 { assert service(mut log) }
+    assert log.committed == 9
+    assert log.dropped == 1
+    assert !service(mut log)
+    for k: u64 in 0..9 {
+        let p = k * PAGE
+        assert decode(log.writer.chip.flash.bytes[p..p + PAGE]).reading.tick == k.to_u16()
+    }
+}
+
+test "power loss accounts for the writer and pending samples exactly once" {
+    let log = logger()
+    assert enqueue(mut log, sample(1))
+    assert enqueue(mut log, sample(2))
+    assert service(mut log)
+    blackout(mut log)
+    blackout(mut log)
+    assert log.lost == 2
+    assert !service(mut log)
+    assert recover(log.writer.chip.flash).count == 0
+}
+
+test "write protection keeps the oldest sample queued" {
+    let log = logger()
+    log.writer.chip.protected[0] = true
+    assert enqueue(mut log, sample(3))
+    assert !service(mut log)
+    assert log.count == 1
+    log.writer.chip.protected[0] = false
+    reset(mut log.writer)
+    assert service(mut log)
+    assert log.count == 0
+}

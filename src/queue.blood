@@ -1,0 +1,57 @@
+namespace strata
+
+const DEPTH: u64 = 8
+
+struct Logger {
+    writer: Driver,
+    queue: [Reading; 8],
+    head: u64,
+    count: u64,
+    dropped: u64,
+    lost: u64,
+    committed: u64,
+    active: bool
+}
+
+fn logger() -> Logger {
+    let empty = Reading { sensor: 0u8, tick: 0u16, value: 0u16 }
+    Logger {
+        writer: driver(), queue: [empty; 8], head: 0, count: 0,
+        dropped: 0, lost: 0, committed: 0, active: false
+    }
+}
+
+fn enqueue(mut log: Logger, r: Reading) -> bool {
+    if log.count == DEPTH {
+        log.dropped = log.dropped + 1
+        return false
+    }
+    log.queue[(log.head + log.count) % DEPTH] = r
+    log.count = log.count + 1
+    true
+}
+
+fn service(mut log: Logger) -> bool {
+    if !log.active {
+        if log.count == 0 { return false }
+        let r = log.queue[log.head]
+        if !submit(mut log.writer, r) { return false }
+        log.head = (log.head + 1) % DEPTH
+        log.count = log.count - 1
+        log.active = true
+    }
+    if !poll(mut log.writer) { return false }
+    if log.writer.phase is Phase.Ready {
+        log.active = false
+        log.committed = log.committed + 1
+    }
+    true
+}
+
+fn blackout(mut log: Logger) {
+    log.lost = log.lost + log.count
+    if log.active { log.lost = log.lost + 1 }
+    log.count = 0
+    log.active = false
+    reset(mut log.writer)
+}
