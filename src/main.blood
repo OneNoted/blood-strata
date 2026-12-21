@@ -1,9 +1,10 @@
 namespace strata
 
-fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     let cmd = std.sys.Env.arg(0) ?? "--help"
     if cmd == "simulate" && !(std.sys.Env.arg(5) is std.Option.Some { .. }) { return simulate_command() }
     let text = std.sys.Env.arg(1) ?? ""
+    if cmd == "replay" && text != "" && !(std.sys.Env.arg(3) is std.Option.Some { .. }) { return replay_command(text) }
     let read_only = cmd == "plan" || cmd == "inspect" || cmd == "map"
     if (read_only && !(std.sys.Env.arg(2) is std.Option.Some { .. })) || (cmd == "append" && !(std.sys.Env.arg(6) is std.Option.Some { .. })) {
         if !image_ok(text) {
@@ -32,10 +33,10 @@ fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         std.sys.Stdio.println("bytes=$CAPACITY block=$BLOCK page=$PAGE")
         return 0u8
     }
-    std.sys.Stdio.println("usage: strata geometry | blank | inspect HEX | map HEX | plan HEX | append HEX SENSOR TICK VALUE [BUDGET]\n       strata simulate TICKS PERIOD [CUT_PERIOD [ERASE_LIMIT]]")
+    std.sys.Stdio.println("usage: strata geometry | blank | inspect HEX | map HEX | plan HEX | append HEX SENSOR TICK VALUE [BUDGET]\n       strata simulate TICKS PERIOD [CUT_PERIOD [ERASE_LIMIT]]\n       strata replay FILE [HEX]")
     if cmd == "--help" { 0u8 } else { 2u8 }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemStdio } { dispatch() }
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs } { dispatch() }
 }

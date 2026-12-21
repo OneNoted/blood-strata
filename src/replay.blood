@@ -1,0 +1,41 @@
+namespace strata
+
+fn replay(mut run: Run, text: str) -> str {
+    let p = parser()
+    for i: u64 in 0..text.len {
+        if !feed(mut p, text.byte(i)) { return "invalid field at ${p.line}:${p.column}" }
+        if p.ready && !apply_row(mut run, row(p)) { return "time moved backwards on line ${p.line}" }
+    }
+    if !p.ready && p.column > 0 {
+        if !finish_row(mut p) { return "incomplete row on line ${p.line}" }
+        if !apply_row(mut run, row(p)) { return "time moved backwards on line ${p.line}" }
+    }
+    ""
+}
+
+fn replay_command(path: str) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let run = start_run(10000)
+    if std.sys.Env.arg(2) is std.Option.Some { value } {
+        if !image_ok(value) {
+            std.sys.Stdio.eprintln("invalid initial image")
+            return 2u8
+        }
+        run.log.writer.chip.flash = load_image(value)
+        if recover(run.log.writer.chip.flash).ambiguous {
+            std.sys.Stdio.eprintln("inconsistent initial image")
+            return 3u8
+        }
+    }
+    let text = std.sys.Fs.read_text(path) ?? {
+        std.sys.Stdio.eprintln("could not read $path")
+        return 2u8
+    }
+    let problem = replay(mut run, text)
+    if problem != "" {
+        std.sys.Stdio.eprintln("$path: $problem")
+        return 2u8
+    }
+    std.sys.Stdio.eprintln(summary(run))
+    std.sys.Stdio.println(hex_image(run.log.writer.chip.flash))
+    0u8
+}
