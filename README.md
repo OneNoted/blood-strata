@@ -119,3 +119,7 @@ mise run run -- fs --help
 ```
 
 See [archive workflows and clock rules](docs/releases/v0.4.0.md) and the [disk format](docs/store.md).
+
+## Recover a volume
+
+Start with `mise run run -- fs IMAGE audit`. See [recovery selectors, history and extraction](docs/releases/v0.5.0.md) before choosing a restore point.

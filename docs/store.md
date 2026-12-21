@@ -51,7 +51,7 @@ A volume has two 32768-byte banks. Each contains eight 4096-byte erase sectors. 
 | 254 | Version 1 |
 | 255 | Commit marker 0, programmed last |
 
-Page zero seals a snapshot with its page count at offset 6 and bank number at offset 7. Two valid headers must have adjacent generations. A single valid header wins even if damage destroyed a newer header, so inspect questionable media on a copy. The chosen snapshot must have a complete prefix. Later entries replay in physical order. A nonempty page with an erased commit marker consumes a slot without publication. A damaged committed page stops recovery.
+Page zero seals a snapshot with its page count at offset 6 and bank number at offset 7. Two valid headers must have adjacent generations. A single valid header wins if the other appears uncommitted or partially erased. Suspect committed headers block normal mounting. Inspect questionable media on a copy. The chosen snapshot must have a complete prefix. Later entries replay in physical order. A nonempty page with an erased commit marker consumes a slot without publication. A damaged committed page stops recovery.
 
 A data page carries a zero-based chunk ordinal at offset 6 and up to 120 bytes at offset 7. The following put page references the immediately preceding extent by its file size. Namespace pages carry parent ID, name length, two bytes of size and then name bytes at offsets 6, 7, 8 and 10. Moves preserve the existing extent. Removing an inode frees it for reuse.
 
