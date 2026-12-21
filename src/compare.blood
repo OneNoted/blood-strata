@@ -1,0 +1,51 @@
+namespace strata
+
+fn content_equal(v: Volume, a: Bank, left: Node, b: Bank, right: Node) -> bool {
+    if left.dir != right.dir || left.size != right.size { return false }
+    for i: u64 in 0..left.size {
+        if file_byte(v, a, left, i) != file_byte(v, b, right, i) { return false }
+    }
+    true
+}
+
+fn differences(v: Volume, before: Mount, after: Mount) -> str {
+    let out: str = ""
+    for i: u64 in 1..INODES {
+        let n = before.table.nodes[i]
+        if n.live {
+            let path = absolute(before.table, i)
+            let other = resolve(after.table, path)
+            if other.id == INODES {
+                out.push("- $path\n")
+            } else if !content_equal(v, before.bank, n, after.bank, after.table.nodes[other.id]) {
+                out.push("~ $path\n")
+            }
+        }
+    }
+    for j: u64 in 1..INODES {
+        if after.table.nodes[j].live {
+            let path = absolute(after.table, j)
+            if resolve(before.table, path).id == INODES { out.push("+ $path\n") }
+        }
+    }
+    out
+}
+
+fn compare_command(v: Volume, a: str, b: str) -> u8 needs { std.sys.Stdio } {
+    let left = checkpoint(a)
+    let right = checkpoint(b)
+    if !left.valid || !right.valid {
+        std.sys.Stdio.eprintln("expected two BANK or BANK@SLOT selectors")
+        return 2u8
+    }
+    let before = checkpoint_mount(v, left)
+    let after = checkpoint_mount(v, right)
+    if !before.sealed || !after.sealed {
+        std.sys.Stdio.eprintln("both checkpoints must contain complete snapshots")
+        return 3u8
+    }
+    if !before.ok { std.sys.Stdio.eprintln("left prefix stops at ${diagnosis(before)}") }
+    if !after.ok { std.sys.Stdio.eprintln("right prefix stops at ${diagnosis(after)}") }
+    std.sys.Stdio.print(differences(v, before, after))
+    0u8
+}

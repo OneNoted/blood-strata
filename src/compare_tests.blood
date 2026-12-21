@@ -1,0 +1,16 @@
+namespace strata
+
+test "compare by path and bytes instead of inode and length" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    assert make_dir(mut v, mut m, "/a") is Fault.Ok
+    assert put_file(mut v, mut m, "/a/x", [1u8]) is Fault.Ok
+    assert put_file(mut v, mut m, "/file", [2u8]) is Fault.Ok
+    let before = mount(v)
+    assert compact(mut v, mut m) is Fault.Ok
+    assert differences(v, before, m) == ""
+    assert rename_entry(mut v, mut m, "/a", "/b") is Fault.Ok
+    assert put_file(mut v, mut m, "/file", [3u8]) is Fault.Ok
+    assert differences(v, before, m) == "- /a\n- /a/x\n~ /file\n+ /b\n+ /b/x\n"
+}
