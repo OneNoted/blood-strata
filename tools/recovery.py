@@ -14,6 +14,12 @@ def test_recovery(tmp):
     call(source, "write", "/folder/x", "changed")
     call(source, "mv", "/folder", "/renamed")
     clean = bytearray(source.read_bytes())
+    check(call(source, "compare", "1@3", "1@5"), b"~ /folder/x\n")
+    check(call(source, "tree", "1@3"), b"inode kind size path\n1 dir 0 /folder\n2 file 8 /folder/x\n")
+    past = tmp / "past.img"
+    call(source, "rescue", "1@4", past, status=3)
+    call(source, "rescue", "1@3", past)
+    check(call(past, "cat", "/folder/x"), b"original")
     for slot, offset in [(4, 7), (5, 6), (6, 8)]:
         damaged = clean.copy()
         damaged[32768 + slot * 256 + offset] ^= 1

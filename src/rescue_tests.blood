@@ -52,3 +52,14 @@ test "snapshot cannot be split" {
     assert !checkpoint_mount(v, checkpoint("1@1")).sealed
     assert checkpoint_mount(v, checkpoint("1@2")).sealed
 }
+
+test "preview exactly the names at a past checkpoint" {
+    let v = volume()
+    format_empty(mut v)
+    let m = mount(v)
+    assert make_dir(mut v, mut m, "/data") is Fault.Ok
+    assert put_file(mut v, mut m, "/data/x", [0u8; 3]) is Fault.Ok
+    assert rename_entry(mut v, mut m, "/data", "/now") is Fault.Ok
+    let past = checkpoint_mount(v, checkpoint("0@3"))
+    assert inventory(past) == "inode kind size path\n1 dir 0 /data\n2 file 3 /data/x"
+}
