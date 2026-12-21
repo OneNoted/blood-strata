@@ -25,13 +25,13 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
     let cmd = std.sys.Env.arg(pos) ?? ""
     let argc = arity(cmd)
     if path == "" || argc > 2 || end_args(pos + argc) || !end_args(pos + 1 + argc) {
-        std.sys.Stdio.eprintln("usage: strata fs IMAGE [cut BYTES] init | check | compact | ls DIR | mkdir DIR | rm PATH | mv OLD NEW | put HOST PATH | write PATH TEXT | cat PATH")
+        std.sys.Stdio.eprintln("usage: strata fs IMAGE [cut BYTES] init | shell | check | compact | ls DIR | mkdir DIR | rm PATH | mv OLD NEW | put HOST PATH | write PATH TEXT | cat PATH")
         return 2u8
     }
     let v = volume()
     if inject {
         let n = decimal(std.sys.Env.arg(3) ?? "")
-        if n > 65535 || cmd == "init" || cmd == "ls" || cmd == "cat" || cmd == "check" {
+        if n > 65535 || cmd == "shell" || cmd == "init" || cmd == "ls" || cmd == "cat" || cmd == "check" {
             std.sys.Stdio.eprintln("cut requires a byte count 0..65535 and an existing volume mutation")
             return 2u8
         }
@@ -58,6 +58,7 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
     let a = std.sys.Env.arg(pos + 1) ?? ""
     let b = std.sys.Env.arg(pos + 2) ?? ""
     let issue = execute(mut v, mut m, cmd, a, b)?
+    if issue is Fault.Abort { std.sys.Stdio.eprintln("session discarded"); return 0u8 }
     if !(issue is Fault.Ok) && !(issue is Fault.Cut) {
         std.sys.Stdio.eprintln("$cmd: ${fault_message(issue)}")
         return 3u8

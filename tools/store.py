@@ -5,9 +5,9 @@ from tempfile import TemporaryDirectory
 from campaign import check
 
 
-def call(image, *args, status=0):
+def call(image, *args, status=0, script=None):
     p = subprocess.run(["transfusion", "run", "--", "fs", str(image), *map(str, args)],
-                       capture_output=True)
+                       capture_output=True, input=script)
     if p.returncode != status:
         raise AssertionError((args, p.returncode, p.stderr))
     return p.stdout
@@ -46,6 +46,16 @@ def exercise(tmp):
     source = tmp / "src"
     payload = bytes(range(256))
     source.write_bytes(payload)
+    staged = tmp / "stage.bin"
+    call(staged, "init")
+    original = staged.read_bytes()
+    call(staged, "shell", script=b"mkdir a\nabort\n")
+    call(staged, "shell", script=b"mkdir b\n")
+    call(staged, "shell", script=b"mkdir c\ncd c\nrm .\ncommit\n", status=3)
+    check(staged.read_bytes(), original)
+    script = b"mkdir data\ncd data\nwrite x " + b"a" * 800 + b"\nmv /data /new\npwd\ncommit"
+    check(call(staged, "shell", script=script), b"/new\n")
+    check(call(staged, "cat", "/new/x"), b"a" * 800)
     call(image, "init")
     check(image.stat().st_size, 65536)
     call(image, "init", status=4)

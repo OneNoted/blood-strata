@@ -1,0 +1,59 @@
+namespace strata
+
+fn session_step(mut v: Volume, mut m: Mount, mut cwd: u64, line: Line) -> Fault needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let cmd = line.cmd
+    if cmd == "" { return Fault.Ok }
+    if cmd == "help" {
+        std.sys.Stdio.println("pwd | cd DIR | ls [DIR] | mkdir DIR | mv OLD NEW | rm PATH")
+        std.sys.Stdio.println("write PATH TEXT | put HOST PATH | cat PATH | check | compact")
+        std.sys.Stdio.println("commit saves and exits. abort or EOF discards changes.")
+        return Fault.Ok
+    }
+    if cmd == "pwd" {
+        std.sys.Stdio.println(absolute(m.table, cwd))
+        return Fault.Ok
+    }
+    let a = if cmd == "put" { line.a } else { session_path(m.table, cwd, line.a) }
+    let b = if cmd == "mv" || cmd == "put" { session_path(m.table, cwd, line.b) } else { line.b }
+    if cmd == "cd" {
+        let p = resolve(m.table, a)
+        if !(p.error is PathError.None) { return path_fault(p) }
+        if p.id == INODES { return Fault.Missing }
+        if !m.table.nodes[p.id].dir { return Fault.NotDirectory }
+        cwd = p.id
+        return Fault.Ok
+    }
+    if cmd == "rm" && resolve(m.table, a).id == cwd { return Fault.Busy }
+    execute(mut v, mut m, cmd, a, b)?
+}
+
+fn session(mut v: Volume, mut m: Mount) -> Fault needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let cwd: u64 = 0
+    let bytes = [0u8; 4096]
+    let len: u64 = 0
+    let tty = std.sys.Stdio.is_tty(0i32) && std.sys.Stdio.is_tty(1i32)
+    while true {
+        if tty { std.sys.Stdio.print("strata ${absolute(m.table, cwd)}> ") }
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Stdio.read_in(mut chunk)?
+        let input = chunk.view_of()
+        if n == 0 && len == 0 { return Fault.Abort }
+        let count = if n == 0 { 1 } else { n }
+        for i: u64 in 0..count {
+            if n == 0 || input[i] == 10u8 {
+                let line = parse_line(bytes[0..len])
+                if !line.ok { return Fault.Command }
+                if line.cmd == "commit" { return Fault.Ok }
+                if line.cmd == "abort" { return Fault.Abort }
+                let result = session_step(mut v, mut m, mut cwd, line)?
+                if !(result is Fault.Ok) { return result }
+                len = 0
+            } else {
+                if len == 4096 { return Fault.Command }
+                bytes[len] = input[i]
+                len = len + 1
+            }
+        }
+    }
+    Fault.Abort
+}

@@ -17,6 +17,9 @@ fn fault_message(issue: Fault) -> str {
         Fault.NoSpace => "volume full",
         Fault.Corrupt => "corrupt filesystem",
         Fault.Cut => "power cut",
+        Fault.Busy => "working directory in use",
+        Fault.Abort => "session discarded",
+        Fault.Command => "invalid session command",
     }
 }
 
@@ -39,13 +42,14 @@ fn listing(t: Catalog, parent: u64) -> str {
 }
 
 fn arity(cmd: str) -> u64 {
-    if cmd == "init" || cmd == "check" || cmd == "compact" { return 0 }
+    if cmd == "shell" || cmd == "init" || cmd == "check" || cmd == "compact" { return 0 }
     if cmd == "cat" || cmd == "ls" || cmd == "mkdir" || cmd == "rm" { return 1 }
     if cmd == "write" || cmd == "put" || cmd == "mv" { return 2 }
     3
 }
 
 fn execute(mut v: Volume, mut m: Mount, cmd: str, a: str, b: str) -> Fault needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if cmd == "shell" { return session(mut v, mut m)? }
     if cmd == "put" {
         if std.sys.Fs.stat(a)?.len > (FRAMES - 2) * CHUNK { return Fault.TooLarge }
         let raw = std.sys.Fs.read(a)?
