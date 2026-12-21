@@ -107,3 +107,15 @@ The device exposes write enable and busy bits, block protection, bounded erase c
 The final timestamp ends the run immediately. Use a final clock row to let pending writes finish. A fresh replay starts with empty RAM and zero wear counters, even when supplied an existing image. Only the flash bytes carry over.
 
 Both commands emit HEX to stdout. On stderr, arrivals equal committed plus pending plus dropped at capacity plus lost at reset. Peak is maximum FIFO occupancy before servicing. Busy counts byte transfers. Use `map` for physical page diagnostics even when recovery rejects an impossible layout. Use `plan` for the next serial, byte cost and exact list of evictions.
+
+## Archive and query telemetry
+
+```sh
+mise run run -- fs readings.img init
+mise run run -- fs readings.img ingest /log "$(cat examples/wrap.hex)"
+mise run run -- fs readings.img stats /log
+mise run run -- fs readings.img since /log 65535
+mise run run -- fs --help
+```
+
+See [archive workflows and clock rules](docs/releases/v0.4.0.md) and the [disk format](docs/store.md).

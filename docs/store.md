@@ -56,3 +56,11 @@ Page zero seals a snapshot with its page count at offset 6 and bank number at of
 A data page carries a zero-based chunk ordinal at offset 6 and up to 120 bytes at offset 7. The following put page references the immediately preceding extent by its file size. Namespace pages carry parent ID, name length, two bytes of size and then name bytes at offsets 6, 7, 8 and 10. Moves preserve the existing extent. Removing an inode frees it for reuse.
 
 Live, free and reclaimable counts sum to 127. Torn and orphan counts are subsets of reclaimable. Explicit collection writes the new snapshot in parent order and seals the new bank last. The simulation assumes stable reads and address-ordered byte prefixes. It deliberately omits ECC, bad block handling and wear tracking on this larger partition.
+
+## Archive files
+
+Use `ingest PATH HEX` to create or extend an archive. Repeated serials must have identical bytes. Captures may overlap or start immediately after the tail. A capture wholly older than retained history is rejected. Use `retain PATH COUNT` with 1–944 to trim older entries. Both are ordinary volume mutations and support cut injection. `ring PATH` reconstructs a fresh telemetry image.
+
+`samples PATH`, `sensor PATH ID` and `since PATH SERIAL` emit serial, sensor, tick and value as CSV. The cursor is exclusive. `stats PATH` summarizes each sensor and `windows PATH TICKS` groups samples by elapsed sensor time. See the [clock and retention rules](releases/v0.4.0.md).
+
+An archive starts with ASCII STRA, version byte 1, record length byte 16 and a two-byte little-endian count. The following eight bytes complement the first eight. Remaining bytes are exactly that many committed telemetry pages in consecutive serial order. Indexes are built on demand in RAM. The format does not encode device identity or wall-clock time.
