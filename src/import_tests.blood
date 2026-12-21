@@ -1,0 +1,38 @@
+namespace strata
+
+test "overlapping captures append exactly once across zero" {
+    let a = archive()
+    let f = blank()
+    plant(mut f, 224, 65534u16)
+    plant(mut f, 240, 65535u16)
+    assert import_ring(mut a, f) is Fault.Ok
+    plant(mut f, 0, 0u16)
+    assert import_ring(mut a, f) is Fault.Ok
+    assert import_ring(mut a, f) is Fault.Ok
+    assert a.count == 3
+    assert item(a, 2).serial == 0u16
+}
+
+test "preflight prevents partial import on a late gap or conflict" {
+    let a = archive()
+    let f = blank()
+    assert import_ring(mut a, f) is Fault.EmptyCapture
+    plant(mut f, 0, 1u16)
+    plant(mut f, 32, 3u16)
+    assert import_ring(mut a, f) is Fault.Gap
+    assert a.count == 0
+    assert push_record(mut a, Record { serial: 1u16, reading: sample(7) })
+    assert import_ring(mut a, f) is Fault.Conflict
+    assert a.count == 1
+}
+
+test "a capture older than retained history needs an overlap" {
+    let a = archive()
+    let f = blank()
+    plant(mut f, 0, 2u16)
+    assert push_record(mut a, Record { serial: 3u16, reading: specimen().reading })
+    assert import_ring(mut a, f) is Fault.Gap
+    plant(mut f, 16, 3u16)
+    assert import_ring(mut a, f) is Fault.Ok
+    assert a.count == 1
+}

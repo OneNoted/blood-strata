@@ -20,6 +20,10 @@ fn fault_message(issue: Fault) -> str {
         Fault.Busy => "working directory in use",
         Fault.Abort => "session discarded",
         Fault.Command => "invalid session command",
+        Fault.Gap => "serial gap or stale capture",
+        Fault.Conflict => "conflicting samples at the same serial",
+        Fault.BadArchive => "invalid telemetry archive",
+        Fault.EmptyCapture => "no committed readings",
     }
 }
 

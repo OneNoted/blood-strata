@@ -3,7 +3,7 @@ namespace strata
 copy struct Change { op: u8, id: u64, parent: u64, name: Name, size: u64 }
 copy enum Fault {
     Ok, BadPath, Missing, Parent, NotDirectory, IsDirectory, Exists,
-    Root, NotEmpty, Cycle, NoInode, TooLarge, NoSpace, Corrupt, Cut, Busy, Abort, Command
+    Root, NotEmpty, Cycle, NoInode, TooLarge, NoSpace, Corrupt, Cut, Busy, Abort, Command, Gap, Conflict, BadArchive, EmptyCapture
 }
 
 fn parts(size: u64) -> u64 { (size + CHUNK - 1) / CHUNK }

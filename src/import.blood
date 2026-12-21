@@ -1,0 +1,40 @@
+namespace strata
+
+fn import_ring(mut a: Archive, f: Flash) -> Fault {
+    let index = recover(f)
+    if index.ambiguous { return Fault.Corrupt }
+    if index.count == 0 { return Fault.EmptyCapture }
+    let base = if a.count == 0 { 0u16 } else { item(a, 0).serial }
+    let count = a.count
+    let linked = false
+    let pending = [0u64; 16]
+    for i: u64 in 0..SLOTS {
+        let address = index.by_age[SLOTS - 1 - i]
+        if address < CAPACITY {
+            let serial = word(f.bytes, address)
+            if count == 0 { base = serial }
+            let offset = distance(serial, base)
+            if offset < a.count {
+                let start = (offset + 1) * PAGE
+                for b: u64 in 0..PAGE {
+                    if a.bytes[start + b] != f.bytes[address + b] { return Fault.Conflict }
+                }
+                linked = true
+            } else if offset == count {
+                if count == HISTORY { return Fault.TooLarge }
+                pending[count - a.count] = address
+                count = count + 1
+                linked = true
+            } else if linked || offset < 32768 {
+                return Fault.Gap
+            }
+        }
+    }
+    if !linked { return Fault.Gap }
+    let added = count - a.count
+    for i: u64 in 0..added {
+        let at = pending[i]
+        if !push_record(mut a, decode(f.bytes[at..at + PAGE])) { return Fault.Corrupt }
+    }
+    Fault.Ok
+}
