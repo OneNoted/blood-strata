@@ -1,0 +1,42 @@
+namespace strata
+
+fn chunk(mut p: Parser, text: str) -> bool {
+    for i: u64 in 0..text.len {
+        if !feed(mut p, text.byte(i)) { return false }
+    }
+    true
+}
+
+test "split sensor row followed by control events" {
+    let p = parser()
+    assert chunk(mut p, "23,255,1")
+    assert !p.ready
+    assert chunk(mut p, "0,65535\r")
+    assert feed(mut p, 10u8)
+    assert row(p).reading.tick == 10u16
+    assert row(p).event is Event.Sample
+    assert chunk(mut p, "24,1\n")
+    assert row(p).event is Event.Blackout
+    assert chunk(mut p, "40,0")
+    assert finish_row(mut p)
+    assert row(p).event is Event.Barrier
+    assert p.line == 3
+}
+
+test "stop permanently on the first invalid column" {
+    let p = parser()
+    assert !chunk(mut p, "1,0\n2,256,1,1")
+    assert !feed(mut p, 10u8)
+    assert p.line == 2
+    assert p.column == 5
+}
+
+test "reject short rows and extra delimiters" {
+    let p = parser()
+    assert chunk(mut p, "1,1,2")
+    assert !finish_row(mut p)
+    let q = parser()
+    assert !chunk(mut q, "3,4,0,1,")
+    let b = parser()
+    assert !chunk(mut b, "1,2\n")
+}
