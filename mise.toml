@@ -23,4 +23,4 @@ run = ["mkdir -p build", "transfusion build strata.main --target wasm32-unknown-
 
 [tasks.oracle]
 depends = ["wasm"]
-run = ["python3 tools/campaign.py", "node tools/compare.mjs", "python3 tools/workloads.py"]
+run = ["python3 tools/campaign.py", "node tools/compare.mjs", "python3 tools/workloads.py", "python3 tools/store.py"]
