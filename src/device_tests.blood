@@ -30,3 +30,30 @@ test "partial erase stops on reset" {
     assert d.flash.bytes[64] == 255u8
     assert d.flash.bytes[65] == 0u8
 }
+
+test "interrupted erases spend a cycle and exhausted blocks remain readable" {
+    let d = device()
+    d.limit = 1
+    assert write_enable(mut d)
+    assert begin_erase(mut d, 128)
+    power_loss(mut d)
+    assert d.cycles[2] == 1
+    assert write_enable(mut d)
+    assert !begin_erase(mut d, 128)
+    assert d.cycles[2] == 1
+    assert d.flash.bytes[128] == 255u8
+    assert begin_erase(mut d, 64)
+    assert d.cycles[1] == 1
+}
+
+test "protected blocks refuse both mutation commands without spending wear" {
+    let d = device()
+    d.protected[3] = true
+    assert write_enable(mut d)
+    assert !begin_erase(mut d, 192)
+    assert !begin_program(mut d, 255, [0u8])
+    assert d.cycles[3] == 0
+    assert begin_program(mut d, 191, [0u8])
+    assert step(mut d)
+    assert d.flash.bytes[191] == 0u8
+}
