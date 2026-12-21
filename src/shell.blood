@@ -25,6 +25,7 @@ fn fault_message(issue: Fault) -> str {
         Fault.BadArchive => "invalid telemetry archive",
         Fault.EmptyCapture => "no committed readings",
         Fault.BadCapture => "expected 512 hex digits",
+        Fault.Filter => "expected sensor 0..255 or serial 0..65535",
     }
 }
 
@@ -46,7 +47,13 @@ fn listing(t: Catalog, parent: u64) -> str {
     out
 }
 
+fn archive_query(cmd: str) -> bool {
+    cmd == "samples" || cmd == "stats" || cmd == "sensor" || cmd == "since"
+}
+
 fn arity(cmd: str) -> u64 {
+    if cmd == "samples" || cmd == "stats" { return 1 }
+    if cmd == "sensor" || cmd == "since" { return 2 }
     if cmd == "shell" || cmd == "init" || cmd == "check" || cmd == "compact" { return 0 }
     if cmd == "cat" || cmd == "ls" || cmd == "mkdir" || cmd == "rm" { return 1 }
     if cmd == "ingest" || cmd == "write" || cmd == "put" || cmd == "mv" { return 2 }
@@ -55,6 +62,7 @@ fn arity(cmd: str) -> u64 {
 
 fn execute(mut v: Volume, mut m: Mount, cmd: str, a: str, b: str) -> Fault needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     if cmd == "shell" { return session(mut v, mut m)? }
+    if archive_query(cmd) { return query(v, m, cmd, a, b) }
     if cmd == "ingest" { return ingest(mut v, mut m, a, b) }
     if cmd == "put" {
         if std.sys.Fs.stat(a)?.len > (FRAMES - 2) * CHUNK { return Fault.TooLarge }

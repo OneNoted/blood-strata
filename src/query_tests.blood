@@ -1,0 +1,11 @@
+namespace strata
+
+test "CSV separates sensors in serial order and summarizes by numeric ID" {
+    let a = archive()
+    capture(mut a, 2u8, 65535u16, 5u16)
+    capture(mut a, 1u8, 99u16, 20u16)
+    capture(mut a, 2u8, 0u16, 4u16)
+    assert series_csv(a, 2u8) == "serial,sensor,tick,value\n65535,2,65535,5\n1,2,0,4\n"
+    assert series_csv(a, 3u8) == "serial,sensor,tick,value\n"
+    assert summary_csv(a) == "sensor,count,min,max,mean_floor,wraps,repeats,regressions\n1,1,20,20,20,0,0,0\n2,2,4,5,4,1,0,0\n"
+}

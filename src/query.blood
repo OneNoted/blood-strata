@@ -1,0 +1,54 @@
+namespace strata
+
+fn csv_row(r: Record) -> str {
+    let v = r.reading
+    "${r.serial},${v.sensor},${v.tick},${v.value}\n"
+}
+
+fn series_csv(a: Archive, sensor: u8) -> str {
+    let ix = series(a)
+    let at = ix.first[sensor.to_u64()].to_u64()
+    let out = "serial,sensor,tick,value\n"
+    while at < a.count {
+        out.push(csv_row(item(a, at)))
+        at = ix.next[at].to_u64()
+    }
+    out
+}
+
+fn summary_csv(a: Archive) -> str {
+    let ix = series(a)
+    let out = "sensor,count,min,max,mean_floor,wraps,repeats,regressions\n"
+    for id: u64 in 0..256 {
+        if ix.first[id].to_u64() < a.count {
+            let s = stats(a, ix, id.to_u8())
+            out.push("$id,${s.count},${s.low},${s.high},${average(s)},${s.wraps},${s.repeats},${s.regressions}\n")
+        }
+    }
+    out
+}
+
+fn query(v: Volume, m: Mount, cmd: str, path: str, filter: str) -> Fault needs { std.sys.Stdio } {
+    let a = archive()
+    let issue = load_archive(v, m, path, mut a)
+    if !(issue is Fault.Ok) { return issue }
+    if cmd == "stats" {
+        std.sys.Stdio.print(summary_csv(a))
+    } else if cmd == "sensor" {
+        let id = decimal(filter)
+        if id > 255 { return Fault.Filter }
+        std.sys.Stdio.print(series_csv(a, id.to_u8()))
+    } else {
+        let start: u64 = 0
+        if cmd == "since" {
+            let serial = decimal(filter)
+            if serial > 65535 { return Fault.Filter }
+            let at = serial_offset(a, serial.to_u16())
+            if at == HISTORY { return Fault.Gap }
+            start = at + 1
+        }
+        std.sys.Stdio.println("serial,sensor,tick,value")
+        for i: u64 in start..a.count { std.sys.Stdio.print(csv_row(item(a, i))) }
+    }
+    Fault.Ok
+}
