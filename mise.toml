@@ -2,16 +2,17 @@
 run = "blood check"
 
 [tasks.lint]
-run = "blood lint cli strata proof"
+run = "blood lint cli strata proof wasm"
 
 [tasks.test]
 run = "blood test"
 
 [tasks.build]
-description = "Build the program into build/"
+description = "Build the program and the WebAssembly library into build/"
 run = [
   "mkdir -p build",
   "blood build -o build/strata",
+  "blood build wasm --target wasm32-unknown-unknown --emit cdylib -o build/strata.wasm",
 ]
 
 [tasks.prove]

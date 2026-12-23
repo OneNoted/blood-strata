@@ -1,0 +1,18 @@
+namespace strata.wasm
+
+@export("strata_append")
+pub fn strata_append(mut image: [u8], sensor: u32, tick: u32, value: u32, cut: u32) -> u32 {
+    append(mut image, Request { sensor, tick, value, cut }).code()
+}
+
+@export("strata_trace")
+pub fn strata_trace(mut image: [u8], mut samples: [u8], sensor: u32, tick: u32, value: u32, cut: u32) -> u32 {
+    trace(mut image, Request { sensor, tick, value, cut }, mut samples).to_u32()
+}
+
+@export("strata_describe")
+pub fn strata_describe(image: [u8], mut json: [u8]) -> u32 {
+    let text = describe(image)
+    if text.len() <= json.len() { let _ = std.slice.copy_from(mut json[..text.len()], text) }
+    text.len().to_u32()
+}

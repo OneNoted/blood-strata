@@ -1,0 +1,45 @@
+namespace strata.wasm
+
+priv fn asking(cut: u32) -> Request { Request { sensor: 7, tick: 65535, value: 4012, cut } }
+
+test "an image is changed in place up to the power cut" {
+    let image: [u8; 256] = [0xff; 256]
+    assert append(mut image, asking(15)) == .PowerCut
+    assert image[14] == 'S' && image[15] == 0xff
+    assert append(mut image, asking(NO_CUT)) == .Committed
+    assert image[31] == 0 && image[16] == 0
+}
+
+test "what cannot be written leaves the image alone" {
+    let image: [u8; 256] = [0xff; 256]
+    assert append(mut image, Request { sensor: 256, ..asking(NO_CUT) }) == .BadArguments
+    assert append(mut image[..255], asking(NO_CUT)) == .BadArguments
+    assert strata.erased(image)
+    let twin = strata.Record { serial: strata.Serial.of(1), reading: strata.Reading { sensor: 0, tick: 0, value: 0 } }.encode()
+    for at in [0u64, 16] { let _ = std.slice.copy_from(mut image[at..at + 16], twin) }
+    assert append(mut image, asking(NO_CUT)) == .NotARing
+    assert describe(image).contains(r#""next":null,"problem":"the record at byte 16 does not belong to this ring""#)
+}
+
+test "a view names every slot and the next write" {
+    let image: [u8; 256] = [0xff; 256]
+    let _ = append(mut image, asking(NO_CUT))
+    let _ = append(mut image, asking(3))
+    let view = std.json.decode<RingView>(describe(image))?
+    assert view.slots.len() == 16 && view.sector == 64
+    assert view.slots[0].state == "committed" && view.slots[0].value == .Some(4012)
+    assert view.slots[1].state == "uncommitted" && view.slots[2].state == "erased"
+    assert view.next is .Some(next) && next.at == 32 && next.serial == 1 && !next.erases && next.bytes == 16
+    assert describe([1, 2, 3]) == "null"
+}
+
+test "a trace leaves the same image as a direct write" {
+    let direct: [u8; 256] = [0xff; 256]
+    let wired = direct
+    let samples: [u8; 16384] = [0; 16384]
+    assert trace(mut wired, asking(9), mut samples[..10]) == 0 && strata.erased(wired)
+    let count = trace(mut wired, asking(9), mut samples)
+    let _ = append(mut direct, asking(9))
+    assert count > 4000 && wired == direct
+    assert strata.replay_trace(strata.Chip.new(strata.TINY), samples[..count])?.bytes == direct.to_vec()
+}
