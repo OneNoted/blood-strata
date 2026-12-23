@@ -1,5 +1,6 @@
 Package {
     name: "strata"
+    version: "0.7.0"
     caps: []
     test_deps: [Dep { name: "verify", source: .Blood }]
 }

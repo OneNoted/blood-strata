@@ -1,6 +1,6 @@
 namespace strata.cli
 
-pub const VERSION: str = "0.6.0"
+pub const VERSION: str = "0.7.0"
 
 @derive(cli.Command)
 @cli.Command(name: "strata", about: "Keep sensor readings on NOR flash through power cuts")
