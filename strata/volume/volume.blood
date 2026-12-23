@@ -109,18 +109,16 @@ pub fn Volume.select<F: Nor>(mut flash: F) -> (Bank, u64) fails { VolumeError } 
     if part.page % FRAME != 0 || part.sectors % 2 != 0 || frames_per_bank(part) > MOST_FRAMES { fail .Unfit }
     let first = Header.read(mut flash, 0) catch { cause => fail .Flash(cause) }
     let second = Header.read(mut flash, 1) catch { cause => fail .Flash(cause) }
-    if first is .Suspect { fail .Unreadable { bank: 0, slot: 0, damage: .Header } }
-    if second is .Suspect { fail .Unreadable { bank: 1, slot: 0, damage: .Header } }
-    if first is .Sealed { bank: a, frames: a_frames } {
-        if second is .Sealed { bank: b, frames: b_frames } {
-            if a.generation.since(b.generation) == 1 { return (a, a_frames) }
-            if b.generation.since(a.generation) == 1 { return (b, b_frames) }
-            fail .Unreadable { bank: 0, slot: 0, damage: .Conflict }
-        }
-        return (a, a_frames)
+    match (first, second) {
+        (.Suspect, _) => fail .Unreadable { bank: 0, slot: 0, damage: .Header },
+        (_, .Suspect) => fail .Unreadable { bank: 1, slot: 0, damage: .Header },
+        (.Sealed { bank: a, frames }, .Sealed { bank: b, .. }) if a.generation.since(b.generation) == 1 => (a, frames),
+        (.Sealed { bank: a, .. }, .Sealed { bank: b, frames }) if b.generation.since(a.generation) == 1 => (b, frames),
+        (.Sealed { .. }, .Sealed { .. }) => fail .Unreadable { bank: 0, slot: 0, damage: .Conflict },
+        (.Sealed { bank, frames }, _) => (bank, frames),
+        (_, .Sealed { bank, frames }) => (bank, frames),
+        _ => fail .Unreadable { bank: 0, slot: 0, damage: .Header },
     }
-    if second is .Sealed { bank, frames } { return (bank, frames) }
-    fail .Unreadable { bank: 0, slot: 0, damage: .Header }
 }
 
 pub fn Volume.format<F: Nor>(mut flash: F) -> Volume fails { VolumeError } {
@@ -186,8 +184,9 @@ priv fn Volume.rebuild<F: Nor>(mut volume: Volume, mut flash: F, goal: Tree, wri
             .Directory => .Directory { parent, name },
             .File { size, .. } => .File { parent, name, size },
         }
-        let kept: Vec<u8> = if change is .File { .. } && written != .Some(inode) { volume.read(mut flash, inode)? } else { [] }
-        let content: [u8] = if written == .Some(inode) { data } else { kept }
+        let content: Vec<u8> = if written == .Some(inode) { data.to_vec() }
+            else if change is .File { .. } { volume.read(mut flash, inode)? }
+            else { [] }
         let next = slot + 1 + change.chunks()
         write_entry(mut flash, bank, slot, inode, move change, content) catch { cause => fail .Flash(cause) }
         slot = next

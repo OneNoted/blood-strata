@@ -158,6 +158,20 @@ test "a bank being erased is out of the way at every byte" {
     }
 }
 
+test "a bank whose erase was cut in any pattern of bytes is out of the way" {
+    verify.property(seed: 17, trials: 200) { mut t =>
+        let chip = formatted() ?? return false
+        let newest = FIRST_BANK.successor()
+        seal(mut chip, newest, 0) ?? return false
+        program(mut chip, 0, [RETIRED]) ?? return false
+        for at in 0..FRAME {
+            if t.bool() { chip.bytes[at] = 0xff }
+        }
+        let volume = Volume.mount(mut chip) ?? return false
+        volume.bank == newest && (try volume.compact(mut chip)).is_ok()
+    }
+}
+
 test "chunks without their file are orphans" {
     let chip = formatted()?
     write_frame(mut chip, FIRST_BANK, 1, ONE, .Chunk { part: 0, bytes: [1u8; 120] })?
