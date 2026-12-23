@@ -1,66 +1,84 @@
 # Volume reference
 
-Run `mise run run -- fs IMAGE COMMAND` with an ordinary writable file path. Use one process per image. The interpreter mounts by replaying the active log on each invocation.
+`strata fs IMAGE COMMAND` works on a file of 65536 bytes. Use one process per image.
 
 | Command | Behavior |
 | --- | --- |
-| `init` | Exclusively create a new 65536-byte image |
-| `check` | Mount, validate and report page counts |
-| `ls DIR` | List immediate children in inode order with type and byte length |
-| `mkdir DIR` | Create one directory under an existing parent |
-| `put HOST PATH` | Replace a file with the exact bytes of a host file |
-| `write PATH TEXT` | Replace a file with literal text, without a trailing newline |
-| `cat PATH` | Stream the file to stdout, including binary data |
+| `init` | Create an empty volume, never over an existing file |
+| `check` | Mount and count the log frames |
+| `ls [DIR]` | List a directory with byte lengths |
+| `mkdir PATH` | Create one directory |
+| `put FILE PATH` | Copy a file from this machine |
+| `write PATH WORDS...` | Replace a file with words, without a trailing newline |
+| `cat PATH` | Print a file, binary data included |
 | `mv OLD NEW` | Rename a file or directory to an unused path |
-| `rm PATH` | Remove a file or empty directory |
-| `compact` | Copy live entries to the alternate bank |
-| `cut BYTES COMMAND ...` | Limit an individual mutation on an existing image to 0–65535 transfer bytes |
-| `shell` | Stage a session in memory |
+| `rm PATH` | Remove a file or an empty directory |
+| `compact` | Copy what is live to the other bank |
+| `shell` | Run commands from standard input and save them together |
 
-Use absolute canonical paths. Each component accepts 1–31 printable ASCII bytes excluding spaces, slash and the special names `.` and `..`. The shell also accepts relative paths, `.` and `..`. It tracks the working directory by inode through renames. Use `cd DIR`, `pwd`, `ls` and `help`. Enter one ASCII command per line, up to 4096 bytes. No quoting or interpolation occurs. For `write`, the remainder of the line after the path separator is literal text. The shell reads host files for `put` but never invokes host commands. Run only trusted sessions.
+`--cut BYTES` before the command cuts the power after that many bytes.
+
+Names have 1 to 31 printable ASCII characters without spaces and slashes. In a session, paths may be relative, and `cd`, `pwd`, `commit` and `abort` are there as well. The working directory follows its entry through a rename.
 
 ```sh
-mise run run -- fs notes.img init
-mise run run -- fs notes.img shell <<'END'
+strata fs notes.img init
+strata fs notes.img shell <<'END'
 mkdir /log
 cd /log
 write boot boot completed
 mv /log /old
 pwd
-ls
 commit
 END
-mise run run -- fs notes.img cat /old/boot
+strata fs notes.img cat /old/boot
 ```
 
-Only `commit` saves a session, then exits. Abort with `abort` or EOF. A failed operation also ends the session without saving. Individual successful CLI changes automatically save. Status 2 indicates incorrect invocation, 3 indicates a volume or command failure, 4 indicates host I/O failure and 5 means simulated interruption. A preexisting `IMAGE.strata-new` blocks replacement. Inspect any such leftover file before moving it aside. There is no host locking or durability barrier.
+Only `commit` saves a session. A failed command in a script ends it without saving.
 
-## Recovery
+## Format
 
-A volume has two 32768-byte banks. Each contains eight 4096-byte erase sectors. A page is 256 bytes. All multibyte integers are little endian.
+A volume has two banks of 32768 bytes, each of eight sectors of 4096 bytes. A frame is one page of 256 bytes. Numbers are little endian.
 
 | Bytes | Purpose |
 | --- | --- |
 | 0 | Magic 0x53 |
-| 1 | Header 1, data 2, put 3, directory 4, move 5, remove 6 |
-| 2 | Physical page index within the bank |
+| 1 | Header 1, data 2, file 3, directory 4, move 5, remove 6 |
+| 2 | Frame index within the bank |
 | 3–4 | Generation modulo 65536 |
-| 5 | Inode ID |
-| 6–126 | Operation body |
+| 5 | Inode |
+| 6–126 | Body |
 | 127–253 | Complements of bytes 0–126 |
 | 254 | Version 1 |
-| 255 | Commit marker 0, programmed last |
+| 255 | Commit byte 0, programmed last |
 
-Page zero seals a snapshot with its page count at offset 6 and bank number at offset 7. Two valid headers must have adjacent generations. A single valid header wins if the other appears uncommitted or partially erased. Suspect committed headers block normal mounting. Inspect questionable media on a copy. The chosen snapshot must have a complete prefix. Later entries replay in physical order. A nonempty page with an erased commit marker consumes a slot without publication. A damaged committed page stops recovery.
+Frame zero is the header. It holds the number of frames in the snapshot at offset 6 and the bank at offset 7. Of two valid headers the newer generation wins. A header is retired by clearing its magic byte before its bank is erased, so a half erased bank is never mistaken for a damaged one. A damaged header that was not retired stops mounting.
 
-A data page carries a zero-based chunk ordinal at offset 6 and up to 120 bytes at offset 7. The following put page references the immediately preceding extent by its file size. Namespace pages carry parent ID, name length, two bytes of size and then name bytes at offsets 6, 7, 8 and 10. Moves preserve the existing extent. Removing an inode frees it for reuse.
+A data frame holds its part number at offset 6 and up to 120 bytes from offset 7. The file frame that follows names the parent, the length of the name, the size and the name at offsets 6, 7, 8 and 10. A frame without its commit byte is skipped. Any other damage stops mounting at that frame.
 
-Live, free and reclaimable counts sum to 127. Torn and orphan counts are subsets of reclaimable. Explicit collection writes the new snapshot in parent order and seals the new bank last. The simulation assumes stable reads and address-ordered byte prefixes. It deliberately omits ECC, bad block handling and wear tracking on this larger partition.
+## Recovery
 
-## Archive files
+| Command | Behavior |
+| --- | --- |
+| `audit` | Say what each bank holds, also on a damaged volume |
+| `history BANK` | List every frame, damaged ones too |
+| `tree AT` | List everything at a checkpoint |
+| `compare FROM TO` | Show added, removed and changed paths |
+| `extract AT PATH` | Print a file as it was |
+| `rescue AT NEW_IMAGE` | Save a checkpoint as a new volume |
 
-Use `ingest PATH HEX` to create or extend an archive. Repeated serials must have identical bytes. Captures may overlap or start immediately after the tail. A capture wholly older than retained history is rejected. Use `retain PATH COUNT` with 1–944 to trim older entries. Both are ordinary volume mutations and support cut injection. `ring PATH` reconstructs a fresh telemetry image.
+A checkpoint is a bank, `0` or `1`, which means everything readable in it, or a slot in one, such as `1@12`, which has to hold a committed change.
 
-`samples PATH`, `sensor PATH ID` and `since PATH SERIAL` emit serial, sensor, tick and value as CSV. The cursor is exclusive. `stats PATH` summarizes each sensor and `windows PATH TICKS` groups samples by elapsed sensor time. See the [clock and retention rules](releases/v0.4.0.md).
+## Archives
 
-An archive starts with ASCII STRA, version byte 1, record length byte 16 and a two-byte little-endian count. The following eight bytes complement the first eight. Remaining bytes are exactly that many committed telemetry pages in consecutive serial order. Indexes are built on demand in RAM. The format does not encode device identity or wall-clock time.
+| Command | Behavior |
+| --- | --- |
+| `ingest PATH RING` | Add the readings of a ring image |
+| `retain PATH COUNT` | Keep only the newest readings |
+| `ring PATH NEW_RING` | Make a ring image of the newest 16 readings |
+| `samples PATH [--sensor ID] [--since SERIAL] [--csv]` | Print readings |
+| `stats PATH [--csv]` | Summarize by sensor |
+| `windows PATH TICKS [--csv]` | Summarize by sensor and span of its clock |
+
+Captures may overlap or follow each other directly. A gap or a different reading at a known serial is refused and changes nothing. An archive holds up to 944 readings: the bytes `STRA`, version 1, record length 16 and the count, the complements of those eight bytes, and then the records as they were on the ring.
+
+A step of a sensor's clock of less than 32768 ticks counts as forward, also across zero. Anything else is a reset and starts a new epoch.

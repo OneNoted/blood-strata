@@ -1,0 +1,55 @@
+namespace strata
+
+priv fn send(mut device: Peripheral, bytes: [u8]) -> bool {
+    device.select()
+    for byte in bytes {
+        if (try device.receive(byte)).is_err() { return false }
+    }
+    (try device.deselect()).is_ok()
+}
+
+test "a command takes effect when the chip is deselected" {
+    let device = Peripheral { chip: Chip.new(TINY) }
+    device.select()
+    device.receive(Opcode.EnableWrites.byte())?
+    assert !device.writes_enabled
+    device.deselect()?
+    assert device.writes_enabled
+    assert send(mut device, [0x02, 0, 0, 255, 3])
+    assert device.status() == BUSY && !device.writes_enabled
+}
+
+test "a busy flash answers nothing but its status" {
+    let device = Peripheral { chip: Chip.new(TINY) }
+    assert send(mut device, [0x06])
+    assert send(mut device, [0x02, 0, 0, 255, 3])
+    device.reset()
+    assert send(mut device, [0x06]) && send(mut device, [0x02, 0, 0, 255, 3])
+    assert !send(mut device, [0x03, 0, 0, 255, 0])
+    assert !send(mut device, [0x06])
+    assert send(mut device, [0x05, 0])
+    device.chip.move_byte()?
+    assert device.status() == 0
+    device.select()
+    for byte in [0x03u8, 0, 0, 255] { device.receive(byte)? }
+    assert device.answer() == 3
+    device.receive(0)?
+    assert (try device.receive(0)).is_err()
+}
+
+test "malformed commands never write" {
+    let device = Peripheral { chip: Chip.new(TINY) }
+    assert !send(mut device, [0x06, 0])
+    assert !device.writes_enabled
+    assert !send(mut device, [0x20, 0, 0, 0])
+    assert send(mut device, [0x06])
+    assert !send(mut device, [0x02, 0, 0, 15, 1, 2])
+    assert !send(mut device, [0x20, 1, 0, 0])
+    assert !send(mut device, [0x20, 0, 0])
+    assert !send(mut device, [0x02, 0, 0, 0])
+    assert !send(mut device, [0x99])
+    assert !send(mut device, [0x05])
+    assert send(mut device, [0x04])
+    assert !send(mut device, [0x20, 0, 0, 0])
+    assert device.chip.wear == [0, 0, 0, 0]
+}

@@ -1,0 +1,57 @@
+namespace strata
+
+pub const DESELECT: u8 = 1
+pub const CLOCK: u8 = 2
+pub const TO_FLASH: u8 = 4
+pub const FROM_FLASH: u8 = 8
+pub const PROGRESS: u8 = 16
+pub const RESET: u8 = 32
+
+pub struct Wire {
+    pub device: Peripheral
+    pub pins: u8 = DESELECT
+    priv bits: u64 = 0
+    priv incoming: u8 = 0
+    priv outgoing: u8 = 0xff
+}
+
+pub fn Wire.new(move chip: Chip) -> Wire { Wire { device: Peripheral { chip } } }
+
+pub fn Wire.levels(wire: Wire) -> u8 { wire.pins | wire.outgoing >> 7 << 3 }
+
+pub fn Wire.is_idle(wire: Wire) -> bool { wire.pins == DESELECT }
+
+pub fn Wire.reset(mut wire: Wire) {
+    wire.device.reset()
+    wire.pins = DESELECT
+    wire.bits = 0
+    wire.incoming = 0
+    wire.outgoing = 0xff
+}
+
+pub fn Wire.drive(mut wire: Wire, pins: u8) fails { FlashError } {
+    let changed = wire.pins ^ pins
+    let clocked = pins & CLOCK != 0
+    let was_clocked = wire.pins & CLOCK != 0
+    if pins > DESELECT | CLOCK | TO_FLASH { fail .Protocol }
+    if changed & DESELECT != 0 {
+        if clocked || was_clocked || wire.bits != 0 { fail .Protocol }
+        if pins & DESELECT == 0 { wire.device.select() } else { wire.device.deselect()? }
+        wire.outgoing = 0xff
+    } else if clocked {
+        if pins & DESELECT != 0 || changed & TO_FLASH != 0 { fail .Protocol }
+        if !was_clocked { wire.rising_edge(pins & TO_FLASH != 0)? }
+    } else if was_clocked {
+        wire.outgoing = if wire.bits == 0 { wire.device.answer() } else { wire.outgoing << 1 }
+    }
+    wire.pins = pins
+}
+
+priv fn Wire.rising_edge(mut wire: Wire, high: bool) fails { FlashError } {
+    wire.incoming = wire.incoming << 1 | if high { 1 } else { 0 }
+    wire.bits += 1
+    if wire.bits == 8 {
+        wire.device.receive(wire.incoming)?
+        wire.bits = 0
+    }
+}

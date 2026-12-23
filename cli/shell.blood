@@ -1,0 +1,61 @@
+namespace strata.cli
+
+const LINE_LIMIT: u64 = 4096
+const SESSION_HELP: str = "cd DIRECTORY, pwd, commit, abort, and the commands of strata fs"
+
+@derive(Copy, Eq)
+priv enum Turn { Continue, Commit, Abort }
+
+priv fn words(line: str) -> Vec<str> { [word.clone() for word in line.trim().split(" ") if word.len() > 0] }
+
+priv fn Session.turn(mut session: Session, line: str) -> Turn needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let given = words(line)
+    if given.is_empty() { return .Continue }
+    match given[0] {
+        "commit" if given.len() == 1 => return .Commit,
+        "abort" if given.len() == 1 => return .Abort,
+        "help" => say(SESSION_HELP)?,
+        "pwd" => say(session.path("."))?,
+        "cd" if given.len() == 2 => {
+            session.directory = session.volume.tree.find_directory(session.path(given[1])) catch { cause => fail .Volume(cause) }
+        },
+        _ => {
+            let spec = cli.with_error_style(cli.describe<VolumeCommand>("strata fs"), .Compact(""))
+            let command: VolumeCommand = cli.parse_spec(spec, given) catch {
+                usage => {
+                    if usage.code != 0 { fail .Usage(cli.show(usage).trim()) }
+                    return say_page(cli.show(usage))?
+                },
+            }
+            session.run(command)?
+        },
+    }
+    .Continue
+}
+
+priv fn say_page(text: str) -> Turn needs { std.sys.Stdio } fails { Fault } {
+    write_bytes(text)?
+    .Continue
+}
+
+pub fn Session.converse(mut session: Session) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let interactive = std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
+    let reader = std.io.StdinLineReader.new(std.io.Options.bounded(LINE_LIMIT))
+    let turn = Turn.Continue
+    while turn is .Continue {
+        if interactive { write_bytes("strata ${session.path(".")}> ")? }
+        let next = reader.next_line() catch {
+            std.sys.IoError { path, kind } => fail .Io(std.sys.IoError { path, kind }),
+            _ => fail .Usage("a line is text of at most $LINE_LIMIT bytes"),
+        }
+        let .Some(line) = next else { fail .Usage("the session ended without commit, nothing was saved") }
+        turn = session.turn(line) catch {
+            fault => {
+                if !interactive || fault is .Volume(.Flash(_)) { fail fault }
+                std.sys.Stdio.eprintln("$fault")
+                .Continue
+            },
+        }
+    }
+    if turn is .Abort { fail .Usage("session aborted, nothing was saved") }
+}

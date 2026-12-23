@@ -1,0 +1,122 @@
+namespace strata
+
+priv fn plant(mut chip: Chip, at: u64, serial: u16) needs { std.test.Asserts } {
+    assert (try program(mut chip, at, Record { serial: Serial.of(serial), reading: ODD }.encode())).is_ok()
+}
+
+priv fn planted(serials: [(u64, u16)]) -> Chip needs { std.test.Asserts } {
+    let chip = Chip.new(TINY)
+    for (at, serial) in serials { plant(mut chip, at, serial) }
+    chip
+}
+
+priv fn full_ring() -> Chip needs { std.test.Asserts } {
+    let serials: Vec<(u64, u16)> = [(i * SLOT, i.to_u16()) for i in 0..16]
+    planted(serials)
+}
+
+priv fn contents(mut chip: Chip) -> Vec<(u64, u64)> fails { RingError } {
+    let found: Vec<(u64, u64)> = []
+    let ring = Ring.open(mut chip)?
+    ring.each(mut chip) { at, record => found.push((at, record.serial.to_u64())) } catch { cause => fail .Flash(cause) }
+    found
+}
+
+priv fn conflict(serials: [(u64, u16)]) -> Option<RingError> needs { std.test.Asserts } {
+    let chip = planted(serials)
+    (try Ring.open(mut chip)).err()
+}
+
+test "records come back oldest first across the end of the flash and of the serial numbers" {
+    let chip = planted([(240, 65535), (0, 0)])
+    program(mut chip, 16, [1])?
+    assert contents(mut chip)? == [(240, 65535), (0, 0)]
+    assert Ring.open(mut chip)?.head == .Some(Head { at: 0, serial: Serial.of(0) })
+}
+
+test "an empty flash is an empty ring" {
+    let chip = Chip.new(TINY)
+    let ring = Ring.open(mut chip)?
+    assert ring.head.is_none()
+    assert ring.plan(mut chip)? == Plan { at: 0, serial: Serial.of(0), erases: false }
+}
+
+test "duplicates and serials far apart are refused" {
+    assert conflict([(0, 7), (16, 8), (32, 7)]) == .Some(.Inconsistent(32))
+    assert conflict([(0, 32768), (16, 0)]) == .Some(.Inconsistent(16))
+}
+
+test "records must lie in the order they were written" {
+    assert conflict([(0, 10), (16, 12), (32, 11)]) == .Some(.Inconsistent(16))
+}
+
+test "a missing serial needs a slot it could have been in" {
+    let chip = planted([(240, 2), (16, 4)])
+    assert contents(mut chip)? == [(240, 2), (16, 4)]
+    assert conflict([(240, 2), (16, 4), (32, 6)]) == .Some(.Inconsistent(32))
+}
+
+test "a sector never holds older records behind the newest" {
+    assert conflict([(0, 9), (48, 8)]) == .Some(.Inconsistent(48))
+    assert conflict([(0, 9), (64, 8)]).is_none()
+}
+
+test "rotation gives up one sector at a time" {
+    let chip = Chip.new(TINY)
+    let ring = Ring.open(mut chip)?
+    for i in 0..33 {
+        ring.append(mut chip, ODD)?
+        let kept = contents(mut chip)?
+        assert kept.len() == if i < 16 { i + 1 } else { 13 + i % 4 }
+        assert kept[kept.len() - 1].1 == i
+        assert Ring.open(mut chip)?.head == ring.head
+    }
+}
+
+test "torn slots are skipped and their serial is used again" {
+    let chip = planted([(0, 65535)])
+    program(mut chip, 16, [1])?
+    let ring = Ring.open(mut chip)?
+    assert ring.append(mut chip, ODD)? == Plan { at: 32, serial: Serial.of(0), erases: false }
+    assert chip.bytes[16] == 1
+}
+
+test "a failed read back never reaches the commit" {
+    let chip = Chip.new(TINY)
+    let ring = Ring.open(mut chip)?
+    let write = ring.start(mut chip, ODD)?
+    assert !ring.poll(mut chip, mut write)?
+    chip.bytes[0] = 1
+    for _ in 0..13 { assert !ring.poll(mut chip, mut write)? }
+    assert (try ring.poll(mut chip, mut write)).err() is .Some(.Mismatch(0))
+    assert chip.bytes[15] == 0xff
+    assert ring.head.is_none()
+    assert ring.append(mut chip, ODD)?.at == 16
+}
+
+test "the ring works on a part with real sectors and pages" {
+    let chip = Chip.new(Geometry { page: 256, sector: 4096, sectors: 3 })
+    let ring = Ring.open(mut chip)?
+    for i in 0..800 {
+        ring.append(mut chip, Reading { sensor: 1, tick: i.to_u16(), value: 0 })?
+    }
+    let kept = contents(mut chip)?
+    assert kept.len() == 800 - 256 && kept[0] == (4096, 256)
+    assert chip.wear == [2, 1, 1] || chip.wear == [1, 0, 0]
+}
+
+test "a part with one sector or too many slots is no ring" {
+    let single = Chip.new(Geometry { page: 16, sector: 64, sectors: 1 })
+    assert (try Ring.open(mut single)).is_err()
+    let huge = Chip.new(Geometry { page: 256, sector: 4096, sectors: 128 })
+    assert (try Ring.open(mut huge)).is_err()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn append_without_heap(mut ring: Ring, mut chip: Chip) -> bool { (try ring.append(mut chip, ODD)).is_ok() }
+
+test "writing a record allocates nothing" {
+    let chip = Chip.new(TINY)
+    let ring = Ring.open(mut chip)?
+    for _ in 0..40 { assert append_without_heap(mut ring, mut chip) }
+}

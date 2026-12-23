@@ -1,0 +1,120 @@
+namespace strata.cli
+
+pub const VERSION: str = "0.6.0"
+
+@derive(cli.Command)
+@cli.Command(name: "strata", about: "Keep sensor readings on NOR flash through power cuts")
+pub enum Command {
+    @cli.Command(help: "Create an erased flash image for a ring of readings")
+    New {
+        @cli.Command(positional: true, help: "File to create")
+        ring: str,
+        @cli.Command(help: "Sectors of 4 KiB; without it, a model part of 4 sectors with 4 slots each", value_name: "N")
+        sectors: Option<u64>,
+    },
+    @cli.Command(help: "Write one reading, or cut the power on the way")
+    Append {
+        write: WriteOptions,
+        @cli.Command(help: "Lose power after this many bytes", value_name: "BYTES")
+        cut: Option<u64>,
+    },
+    @cli.Command(help: "List the committed readings, oldest first")
+    List { ring: RingFile, format: TableOptions },
+    @cli.Command(help: "Show what every slot of the flash holds")
+    Map { ring: RingFile },
+    @cli.Command(help: "Show where the next reading goes and what it costs")
+    Plan { ring: RingFile },
+    @cli.Command(help: "Run a logger against timed samples and power cuts from a file")
+    Replay {
+        ring: RingFile,
+        @cli.Command(positional: true, help: "Lines of time,sensor,tick,value or time,1 for a cut or time,0 to wait")
+        events: str,
+    },
+    @cli.Command(help: "Run a logger against regular samples and power cuts")
+    Simulate {
+        ring: RingFile,
+        @cli.Command(help: "How long to run; one tick moves one byte", default: "1300")
+        ticks: u16,
+        @cli.Command(help: "Ticks between two samples", default: "24", value_name: "TICKS")
+        every: u16,
+        @cli.Command(help: "Ticks between two power cuts", value_name: "TICKS")
+        cut_every: Option<u16>,
+        @cli.Command(help: "Erases a sector survives", default: "10000", value_name: "N")
+        endurance: u64,
+    },
+    @cli.Command(help: "Record the SPI pins while a reading is written, without changing the ring")
+    Trace {
+        write: WriteOptions,
+        @cli.Command(help: "Lose power after this many bytes", value_name: "BYTES")
+        cut: Option<u64>,
+        @cli.Command(short: "o", help: "File for the samples, one byte each", value_name: "FILE")
+        output: str,
+        @cli.Command(help: "Write a VCD waveform for GTKWave or PulseView instead")
+        vcd: bool,
+    },
+    @cli.Command(help: "Check recorded SPI pins against the ring they started from")
+    Verify {
+        ring: RingFile,
+        @cli.Command(positional: true, help: "Samples written by trace")
+        samples: str,
+        @cli.Command(short: "o", help: "Save the flash as the recording leaves it", value_name: "FILE")
+        output: Option<str>,
+    },
+    @cli.Command(help: "Keep files and archives on a 64 KiB flash volume")
+    Fs { volume: VolumeFile, command: VolumeCommand },
+}
+
+@derive(cli.Command)
+pub struct RingFile {
+    @cli.Command(positional: true, help: "Flash image made by new")
+    ring: str,
+}
+
+@derive(cli.Command)
+pub struct WriteOptions {
+    @cli.Command(positional: true, help: "Flash image made by new")
+    ring: str,
+    @cli.Command(positional: true, help: "0 to 255")
+    sensor: u8,
+    @cli.Command(positional: true, help: "The sensor's own clock, 0 to 65535")
+    tick: u16,
+    @cli.Command(positional: true, help: "0 to 65535")
+    value: u16,
+}
+
+@derive(cli.Command, Copy)
+pub struct TableOptions {
+    @cli.Command(help: "Print comma separated values")
+    csv: bool,
+}
+
+priv fn run(command: Command) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    match command {
+        .New { ring, sectors } => create_ring(ring, sectors)?,
+        .Append { write, cut } => append(write, cut)?,
+        .List { ring, format } => list(ring.ring, format.csv)?,
+        .Map { ring } => map(ring.ring)?,
+        .Plan { ring } => plan(ring.ring)?,
+        .Replay { ring, events } => replay(ring.ring, events)?,
+        .Simulate { ring, ticks, every, cut_every, endurance } => {
+            if every == 0 || cut_every == .Some(0) { fail .Usage("--every and --cut-every need at least one tick") }
+            let cut: Option<u64> = if cut_every is .Some(period) { .Some(period.to_u64()) } else { .None }
+            simulate(ring.ring, strata.Workload { ticks: ticks.to_u64(), sample_every: every.to_u64(), cut_every: cut }, endurance)?
+        },
+        .Trace { write, cut, output, vcd } => trace(write, cut, output, vcd)?,
+        .Verify { ring, samples, output } => verify(ring.ring, samples, output)?,
+        .Fs { volume, command: action } => run_volume(volume, action)?,
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let command = cli.parse_versioned<Command>("strata", VERSION, std.os.args()) catch { usage => return cli.report(usage) }
+    run(command) catch {
+        Fault.Io(error) if error.kind is .BrokenPipe => return 0,
+        fault => {
+            std.sys.Stdio.eprintln("strata: $fault")
+            return fault.status()
+        },
+    }
+    0
+}

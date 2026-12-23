@@ -1,0 +1,166 @@
+namespace strata
+
+@derive(Copy)
+pub enum Content {
+    Directory
+    File { first: u64, size: u64 }
+}
+
+pub struct Node {
+    pub parent: Inode
+    pub name: str
+    pub content: Content
+}
+
+pub struct Tree { priv nodes: Map<Inode, Node> }
+
+pub struct Place {
+    pub parent: Inode
+    pub name: str
+    pub inode: Option<Inode>
+}
+
+pub fn Tree.new() -> Tree {
+    let nodes: Map<Inode, Node> = Map.new()
+    nodes.insert(ROOT, Node { parent: ROOT, name: "", content: .Directory })
+    Tree { nodes }
+}
+
+pub fn Tree.node(tree: Tree, inode: Inode) -> Option<view Node> { tree.nodes.get_view(inode) }
+
+pub fn Tree.inodes(tree: Tree) -> Vec<Inode> {
+    [Inode { number } for number in 1..INODES.to_u8() if tree.nodes.contains(Inode { number })]
+}
+
+pub fn Tree.children(tree: Tree, parent: Inode) -> Vec<Inode> {
+    [i for i in tree.inodes() if tree.node(i) is .Some(node) && node.parent == parent]
+}
+
+pub fn Tree.child(tree: Tree, parent: Inode, name: str) -> Option<Inode> {
+    for i in tree.inodes() {
+        if tree.node(i) is .Some(node) && node.parent == parent && node.name == name { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Tree.free_inode(tree: Tree) -> Inode fails { VolumeError } {
+    for number in 1..INODES.to_u8() {
+        if !tree.nodes.contains(Inode { number }) { return Inode { number } }
+    }
+    fail .NoInode
+}
+
+pub fn Tree.path(tree: Tree, inode: Inode) -> str {
+    if inode == ROOT { return "/" }
+    let names: Vec<str> = []
+    let at = inode
+    while at != ROOT && tree.node(at) is .Some(node) {
+        names.push(node.name.clone())
+        at = node.parent
+    }
+    names.reverse()
+    "/${std.text.join(names, "/")}"
+}
+
+priv fn names_in(path: str) -> Vec<str> fails { VolumeError } {
+    if !path.starts_with("/") { fail .BadPath }
+    if path == "/" { return [] }
+    let names = path[1..].clone().split("/")
+    for name in names {
+        if !is_name(name) { fail .BadPath }
+    }
+    names
+}
+
+priv fn Tree.descend(tree: Tree, names: [str]) -> Option<Inode> fails { VolumeError } {
+    let at: Inode = ROOT
+    for name in names {
+        if tree.node(at) is .Some(node) && node.content is .File { .. } { fail .NotDirectory }
+        at = tree.child(at, name)?
+    }
+    .Some(at)
+}
+
+pub fn Tree.find(tree: Tree, path: str) -> Inode fails { VolumeError } {
+    let .Some(inode) = tree.descend(names_in(path)?)? else { fail .Missing }
+    inode
+}
+
+pub fn Tree.find_directory(tree: Tree, path: str) -> Inode fails { VolumeError } {
+    let inode = tree.find(path)?
+    if tree.node(inode) is .Some(node) && node.content is .File { .. } { fail .NotDirectory }
+    inode
+}
+
+pub fn Tree.place(tree: Tree, path: str) -> Place fails { VolumeError } {
+    let names = names_in(path)?
+    let name = names.pop() catch { _ => fail .Root }
+    let .Some(parent) = tree.descend(names)? else { fail .NoParent }
+    if tree.node(parent) is .Some(node) && node.content is .File { .. } { fail .NotDirectory }
+    let inode = tree.child(parent, name)
+    Place { parent, name, inode }
+}
+
+priv fn Tree.check_name(tree: Tree, inode: Inode, parent: Inode, name: str) fails { VolumeError } {
+    let .Some(above) = tree.node(parent) else { fail .NoParent }
+    if above.content is .File { .. } { fail .NotDirectory }
+    if tree.child(parent, name) is .Some(taken) && taken != inode { fail .Exists }
+}
+
+pub fn Tree.check(tree: Tree, inode: Inode, change: Change) fails { VolumeError } {
+    if inode == ROOT { fail .Root }
+    match change {
+        .Remove => {
+            if tree.node(inode).is_none() { fail .Missing }
+            if tree.children(inode).len() > 0 { fail .NotEmpty }
+        },
+        .Directory { parent, name } => {
+            tree.check_name(inode, parent, name)?
+            if tree.node(inode).is_some() { fail .Exists }
+        },
+        .File { parent, name, .. } => {
+            tree.check_name(inode, parent, name)?
+            if tree.node(inode) is .Some(old) {
+                if old.content is .Directory { fail .IsDirectory }
+                if old.parent != parent || old.name != name { fail .Exists }
+            }
+        },
+        .Move { parent, name } => {
+            tree.check_name(inode, parent, name)?
+            if tree.node(inode).is_none() { fail .Missing }
+            let at = parent
+            while at != ROOT && tree.node(at) is .Some(node) {
+                if at == inode { fail .Cycle }
+                at = node.parent
+            }
+        },
+    }
+}
+
+pub fn Tree.apply(mut tree: Tree, inode: Inode, change: Change, first: u64) {
+    match change {
+        .Remove => { let _ = tree.nodes.remove(inode) },
+        .Directory { parent, name } => { tree.nodes.insert(inode, Node { parent, name: name.clone(), content: .Directory }) },
+        .File { parent, name, size } => {
+            tree.nodes.insert(inode, Node { parent, name: name.clone(), content: .File { first, size } })
+        },
+        .Move { parent, name } => {
+            if tree.node(inode) is .Some(node) {
+                let content = node.content
+                tree.nodes.insert(inode, Node { parent, name: name.clone(), content })
+            }
+        },
+    }
+}
+
+pub fn Tree.frames(tree: Tree) -> u64 {
+    let total: u64 = 0
+    for inode in tree.inodes() {
+        if tree.node(inode) is .Some(node) { total += 1 + node.chunks() }
+    }
+    total
+}
+
+pub fn Node.size(node: Node) -> u64 { if node.content is .File { size, .. } { size } else { 0 } }
+
+pub fn Node.chunks(node: Node) -> u64 { chunks_for(node.size()) }

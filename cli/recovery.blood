@@ -1,0 +1,99 @@
+namespace strata.cli
+
+pub fn VolumeCommand.is_recovery(command: VolumeCommand) -> bool {
+    command is .Audit | .History { .. } | .Tree { .. } | .Compare { .. } | .Extract { .. } | .Rescue { .. }
+}
+
+priv fn open_checkpoint(mut chip: strata.Chip, point: strata.Checkpoint) -> strata.Volume needs { std.sys.Stdio } fails { Fault } {
+    let scan = point.open(mut chip) catch { cause => fail .Volume(cause) }
+    if scan.damage is .Some(damage) {
+        std.sys.Stdio.eprintln("strata: bank ${point.bank} is read up to slot ${scan.volume.next}: $damage")
+    }
+    scan.volume
+}
+
+priv fn describe_bank(mut chip: strata.Chip, index: u64) -> str fails { Fault } {
+    let header = strata.Header.read(mut chip, index) catch { cause => fail .Volume(.Flash(cause)) }
+    let .Sealed { bank, frames } = header else {
+        return match header {
+            .Blank => "bank $index is erased",
+            .Torn => "bank $index has no finished header",
+            _ => "bank $index has a damaged header",
+        }
+    }
+    let end = strata.frames_per_bank(chip.part)
+    let scan = strata.Volume.scan(mut chip, bank, frames, end) catch { cause => fail .Volume(.Flash(cause)) }
+    let volume = scan.volume
+    let space = volume.space()
+    let state = if scan.damage is .Some(damage) { "$damage at slot ${volume.next}" } else { "sound" }
+    let counts = "${space.live} live frames, ${space.free} free, ${volume.torn} torn, ${volume.orphans} orphaned"
+    let use = if scan.sealed { "" } else { ", snapshot unusable" }
+    "bank $index, generation ${bank.generation.to_u64()}: $state, $counts$use"
+}
+
+priv fn describe_frame(state: strata.FrameState) -> str {
+    let .Sound(frame) = state else {
+        return match state { .Torn => "torn", .Erased => "erased", _ => "damaged" }
+    }
+    let inode = frame.inode.to_u64()
+    match frame.entry {
+        .Seal { frames, .. } => "header, snapshot of $frames frames",
+        .Chunk { part, .. } => "inode $inode, part $part",
+        .Change(change) => match change {
+            .File { parent, name, size } => "inode $inode is file $name in ${parent.to_u64()}, $size bytes",
+            .Directory { parent, name } => "inode $inode is directory $name in ${parent.to_u64()}",
+            .Move { parent, name } => "inode $inode becomes $name in ${parent.to_u64()}",
+            .Remove => "inode $inode is removed",
+        },
+    }
+}
+
+pub fn recover(mut chip: strata.Chip, command: VolumeCommand) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    match command {
+        .Audit => {
+            match (try strata.Volume.select(mut chip)) {
+                .Ok(chosen) => say("mounting uses bank ${chosen.0.index}")?,
+                .Err(cause) => say("mounting fails: $cause")?,
+            }
+            for index in 0..2 { say(describe_bank(mut chip, index)?)? }
+        },
+        .History { bank } => {
+            if bank > 1 { fail .Usage("a volume has banks 0 and 1") }
+            let start = bank.to_u64() * strata.bank_size(chip.part)
+            for slot in 0..strata.frames_per_bank(chip.part) {
+                let at = start + slot * strata.FRAME
+                let state = strata.FrameState.read(chip.bytes[at..at + strata.FRAME])
+                if !(state is .Erased) { say("$slot  ${describe_frame(state)}")? }
+            }
+        },
+        .Tree { at } => {
+            let tree = open_checkpoint(mut chip, at.checkpoint)?.tree
+            let rows: Vec<Vec<str>> = []
+            for inode in tree.inodes() {
+                if tree.node(inode) is .Some(node) { rows.push(["${inode.to_u64()}", "${node.size()}", label(node, tree.path(inode))]) }
+            }
+            Table { columns: ["inode", "bytes", "path"], rows, ends_in_text: true }.show(false)?
+        },
+        .Compare { before, after } => {
+            let left = open_checkpoint(mut chip, before.checkpoint)?
+            let right = open_checkpoint(mut chip, after.checkpoint)?
+            for (change, path) in strata.differences(mut chip, left, right) catch { cause => fail .Volume(cause) } {
+                let mark = match change { .Added => "+", .Removed => "-", .Changed => "~" }
+                say("$mark $path")?
+            }
+        },
+        .Extract { at, path } => {
+            let volume = open_checkpoint(mut chip, at.checkpoint)?
+            let inode = volume.tree.find(path) catch { cause => fail .Volume(cause) }
+            write_bytes(volume.read(mut chip, inode) catch { cause => fail .Volume(cause) })?
+        },
+        .Rescue { at, output } => {
+            let volume = open_checkpoint(mut chip, at.checkpoint)?
+            let target = strata.Chip.new(chip.part)
+            let _ = volume.rescue(mut chip, mut target) catch { cause => fail .Volume(cause) }
+            save_new(output, target.bytes)?
+            say("$output: bank ${at.checkpoint.bank} up to slot ${volume.next - 1}")?
+        },
+        _ => {},
+    }
+}

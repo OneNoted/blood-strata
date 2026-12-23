@@ -1,0 +1,41 @@
+namespace strata.cli
+
+pub fn say(text: str) needs { std.sys.Stdio } fails { Fault } {
+    std.sys.Stdio.write_out("$text\n") catch { error => fail .Io(error) }
+}
+
+pub fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.read(path) catch { error => fail .Io(error) }
+}
+
+pub fn read_text(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    std.text.from_utf8_lossy(read_file(path)?)
+}
+
+pub fn save(path: str, bytes: [u8]) needs { std.sys.Fs } fails { Fault } {
+    std.sys.Fs.write_atomic(path, bytes) catch { error => fail .Io(error) }
+}
+
+pub fn save_new(path: str, bytes: [u8]) needs { std.sys.Fs } fails { Fault } {
+    if std.sys.Fs.exists(path) catch { error => fail .Io(error) } {
+        fail .Io(std.sys.IoError { path: path.clone(), kind: .Exists })
+    }
+    save(path, bytes)?
+}
+
+pub fn load_ring(path: str) -> strata.Chip needs { std.sys.Fs } fails { Fault } {
+    let bytes = read_file(path)?
+    let size = bytes.len()
+    let .Some(part) = strata.Geometry.of_size(size) else { fail .NotARing(path.clone()) }
+    let chip = strata.Chip.holding(part, bytes)
+    if size == strata.VOLUME.size() && (try strata.Volume.select(mut chip)).is_ok() {
+        fail .Usage("$path is a volume, not a ring; use strata fs $path")
+    }
+    chip
+}
+
+pub fn load_volume(path: str) -> strata.Chip needs { std.sys.Fs } fails { Fault } {
+    let bytes = read_file(path)?
+    if bytes.len() != strata.VOLUME.size() { fail .NotAVolume(path.clone()) }
+    strata.Chip.holding(strata.VOLUME, bytes)
+}

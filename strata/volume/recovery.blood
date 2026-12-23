@@ -1,0 +1,81 @@
+namespace strata
+
+@derive(Copy, Eq, std.Show)
+pub struct Checkpoint {
+    pub bank: u64
+    pub slot: Option<u64> = .None
+}
+
+pub fn Checkpoint.parse(text: str) -> Option<Checkpoint> {
+    let parts = text.split("@")
+    let bank = number(parts[0], 1)?
+    if parts.len() == 1 { return .Some(Checkpoint { bank }) }
+    if parts.len() > 2 { return .None }
+    .Some(Checkpoint { bank, slot: .Some(number(parts[1], frames_per_bank(VOLUME) - 1)?) })
+}
+
+priv fn ends_in_change<F: Nor>(mut flash: F, bank: Bank, slot: u64) -> bool fails { FlashError } {
+    let bytes: [u8; 256] = [0; 256]
+    flash.read(bank.at(flash.geometry(), slot), mut bytes)?
+    match FrameState.read(bytes) {
+        .Sound(frame) => frame.entry is .Seal { .. } | .Change(_),
+        _ => false,
+    }
+}
+
+pub fn Checkpoint.open<F: Nor>(point: Checkpoint, mut flash: F) -> Scan fails { VolumeError } {
+    let header = Header.read(mut flash, point.bank) catch { cause => fail .Flash(cause) }
+    let .Sealed { bank, frames } = header else {
+        fail .Unreadable { bank: point.bank, slot: 0, damage: .Header }
+    }
+    let end = if point.slot is .Some(slot) { slot + 1 } else { frames_per_bank(flash.geometry()) }
+    let scan = Volume.scan(mut flash, bank, frames, end) catch { cause => fail .Flash(cause) }
+    if !scan.sealed { fail .Unreadable { bank: bank.index, slot: scan.volume.next, damage: scan.damage ?? .Snapshot } }
+    if point.slot is .Some(slot) {
+        let exact = ends_in_change(mut flash, bank, slot) catch { cause => fail .Flash(cause) }
+        if !exact || scan.damage.is_some() || scan.volume.next != end { fail .NoCheckpoint { bank: bank.index, slot } }
+    }
+    scan
+}
+
+pub fn Volume.rescue<F: Nor, G: Nor>(volume: Volume, mut source: F, mut target: G) -> Volume fails { VolumeError } {
+    let bytes: [u8; 256] = [0; 256]
+    for slot in 0..volume.next {
+        let at = volume.bank.at(volume.part, slot)
+        source.read(at, mut bytes) catch { cause => fail .Flash(cause) }
+        if !erased(bytes) { program(mut target, at, bytes) catch { cause => fail .Flash(cause) } }
+    }
+    let rescued = Volume.mount(mut target)?
+    rescued.compact(mut target)?
+    erase_bank(mut target, volume.bank) catch { cause => fail .Flash(cause) }
+    rescued
+}
+
+@derive(Copy, Eq, std.Show)
+pub enum Difference { Added, Removed, Changed }
+
+priv fn same_content<F: Nor>(mut flash: F, a: Volume, b: Volume, left: Inode, right: Inode) -> bool fails { VolumeError } {
+    let .Some(before) = a.tree.node(left) else { return false }
+    let .Some(after) = b.tree.node(right) else { return false }
+    match before.content {
+        .Directory => after.content is .Directory,
+        .File { .. } => after.content is .File { .. } && a.read(mut flash, left)? == b.read(mut flash, right)?,
+    }
+}
+
+pub fn differences<F: Nor>(mut flash: F, before: Volume, after: Volume) -> Vec<(Difference, str)> fails { VolumeError } {
+    let found: Vec<(Difference, str)> = []
+    for inode in before.tree.inodes() {
+        let path = before.tree.path(inode)
+        if (try after.tree.find(path)).ok() is .Some(other) {
+            if !same_content(mut flash, before, after, inode, other)? { found.push((.Changed, path)) }
+        } else {
+            found.push((.Removed, path))
+        }
+    }
+    for inode in after.tree.inodes() {
+        let path = after.tree.path(inode)
+        if (try before.tree.find(path)).is_err() { found.push((.Added, path)) }
+    }
+    found
+}

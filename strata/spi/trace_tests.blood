@@ -1,0 +1,91 @@
+namespace strata
+
+priv fn recorded(move chip: Chip) -> Bus fails { RingError } {
+    let bus = Bus.new(move chip)
+    let ring = Ring.open(mut bus)?
+    let _ = try ring.append(mut bus, ODD)
+    bus
+}
+
+test "a recorded write can be replayed onto the same start and nothing else" {
+    for bytes in 0..=80 {
+        let start = full_ring()
+        start.power = .Some(bytes)
+        let bus = recorded(start.clone())?
+        start.power = .None
+        assert replay_trace(start.clone(), bus.trace)?.bytes == bus.wire.device.chip.bytes
+        assert (try replay_trace(Chip.new(TINY), bus.trace)).is_err()
+        bus.trace[101] ^= FROM_FLASH
+        assert (try replay_trace(move start, bus.trace)).err() is .Some(.Impossible(102))
+    }
+}
+
+test "a trace starts idle and ends complete" {
+    assert (try replay_trace(Chip.new(TINY), [])).err() is .Some(.Empty)
+    assert (try replay_trace(Chip.new(TINY), [0])).err() is .Some(.Impossible(1))
+    assert (try replay_trace(Chip.new(TINY), [9, 8])).err() is .Some(.Unfinished)
+    assert (try replay_trace(Chip.new(TINY), [9, 25])).err() is .Some(.Impossible(2))
+    assert (try replay_trace(Chip.new(TINY), [9, 8, 41])).is_ok()
+}
+
+test "a waveform holds only what changed and when" {
+    assert waveform([9, 9, 8, 10]).ends_with("#0\n1a\n0b\n0c\n1d\n0e\n0f\n#10\n0a\n#15\n1b\n#20\n")
+}
+
+priv fn samples_of(waveform: str) -> Vec<u8> fails { std.Malformed, std.Overflow } {
+    let samples: Vec<u8> = []
+    let state: u8 = 0
+    for line in waveform.lines() {
+        if line.starts_with("#") {
+            let end = std.num.parse_u64(line[1..])? / NANOSECONDS
+            while samples.len() < end { samples.push(state) }
+        } else if line.len() == 2 {
+            let mask = 1u8 << line.byte(1) - 'a'
+            state = if line.byte(0) == '1' { state | mask } else { state & ~mask }
+        }
+    }
+    samples
+}
+
+test "the samples can be read back out of the waveform" {
+    let bus = recorded(full_ring())?
+    assert samples_of(waveform(bus.trace))? == bus.trace
+}
+
+priv struct Transfer {
+    sent: Vec<u8> = []
+    answered: Vec<u8> = []
+}
+
+priv fn decode_transfers(samples: [u8]) -> Vec<Transfer> {
+    let transfers: Vec<Transfer> = []
+    let current = Transfer {}
+    let bits: u64 = 0
+    let sent: u8 = 0
+    let answered: u8 = 0
+    for i in 1..samples.len() {
+        let now = samples[i]
+        if now & (PROGRESS | RESET) != 0 { continue }
+        if now & CLOCK != 0 {
+            sent = sent << 1 | now >> 2 & 1
+            answered = answered << 1 | now >> 3 & 1
+            bits += 1
+            if bits % 8 == 0 {
+                current.sent.push(sent)
+                current.answered.push(answered)
+            }
+        }
+        if now & DESELECT != 0 { transfers.push(std.mem.replace(mut current, Transfer {})) }
+    }
+    transfers
+}
+
+test "a commit is these transfers on the wire" {
+    let bus = Bus.new(Chip.new(TINY))
+    program(mut bus, 31, [0])?
+    let transfers = decode_transfers(bus.trace)
+    let sent = [std.enc.hex_str(transfer.sent) for transfer in transfers]
+    let answered = [std.enc.hex_str(transfer.answered) for transfer in transfers]
+    assert sent == ["06", "0500", "0200001f00", "0500", "0500", "0300001f00"]
+    assert answered == ["ff", "ff02", "ffffffffff", "ff01", "ff00", "ffffffff00"]
+}

@@ -1,0 +1,91 @@
+namespace strata
+
+@derive(Copy, Eq, std.Show)
+pub enum Event {
+    Sample(Reading)
+    PowerCut
+    Wait
+}
+
+@derive(Copy, Eq, std.Show)
+pub struct Moment {
+    pub at: u64
+    pub event: Event
+}
+
+@derive(Copy, Eq)
+pub enum EventError {
+    Malformed { line: u64 }
+    Backwards { line: u64 }
+}
+
+impl std.Show for EventError {
+    fn show(error: EventError, mut out: str) {
+        match error {
+            .Malformed(line) => out.push("line $line: expected time,sensor,tick,value or time,1 for a power cut or time,0 to wait"),
+            .Backwards(line) => out.push("line $line: time moves backwards"),
+        }
+    }
+}
+
+priv fn number(text: str, limit: u64) -> Option<u64> {
+    let value = std.num.parse_u64(text) ?? return .None
+    if value <= limit { .Some(value) } else { .None }
+}
+
+priv fn Moment.parse(line: str) -> Option<Moment> {
+    let fields = line.split(",")
+    let at = number(fields[0], std.u32.MAX.to_u64())?
+    if fields.len() == 2 {
+        return .Some(Moment { at, event: if number(fields[1], 1)? == 1 { .PowerCut } else { .Wait } })
+    }
+    if fields.len() != 4 { return .None }
+    .Some(Moment {
+        at
+        event: .Sample(Reading {
+            sensor: number(fields[1], 255)?.to_u8()
+            tick: number(fields[2], 65535)?.to_u16()
+            value: number(fields[3], 65535)?.to_u16()
+        })
+    })
+}
+
+pub fn parse_events(text: str) -> Vec<Moment> fails { EventError } {
+    let moments: Vec<Moment> = []
+    let line: u64 = 0
+    let now: u64 = 0
+    for row in text.lines() {
+        line += 1
+        let .Some(moment) = Moment.parse(row) else { fail .Malformed(line) }
+        if moment.at < now { fail .Backwards(line) }
+        now = moment.at
+        moments.push(moment)
+    }
+    moments
+}
+
+@derive(Copy)
+pub struct Workload {
+    pub ticks: u64
+    pub sample_every: u64
+    pub cut_every: Option<u64> = .None
+}
+
+pub fn Workload.events(work: Workload) -> Vec<Moment> requires work.sample_every > 0 {
+    let moments: Vec<Moment> = []
+    let samples: u64 = 0
+    for at in 0..work.ticks {
+        if work.cut_every is .Some(period) && period > 0 && at > 0 && at % period == 0 {
+            moments.push(Moment { at, event: .PowerCut })
+        }
+        if at % work.sample_every == 0 {
+            let value = (4200 - at / 64 % 1000).to_u16()
+            moments.push(Moment { at, event: .Sample(Reading { sensor: (samples % 4).to_u8(), tick: at.to_u16(), value }) })
+            samples += 1
+        }
+    }
+    let end = work.ticks
+    let cut = work.cut_every is .Some(period) && period > 0 && end > 0 && end % period == 0
+    moments.push(Moment { at: end, event: if cut { .PowerCut } else { .Wait } })
+    moments
+}

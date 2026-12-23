@@ -1,0 +1,57 @@
+namespace strata
+
+const FILE_FRAME: Frame = Frame {
+    slot: 9
+    generation: Serial.of(65535)
+    inode: Inode { number: 5 }
+    entry: .Change(.File { parent: ROOT, name: "readings", size: 257 })
+}
+
+test "every kind of frame comes back as written" {
+    let bytes: [u8; 120] = [240; 120]
+    let entries: Vec<Entry> = [
+        .Seal { bank: 1, frames: 4 },
+        .Chunk { part: 2, bytes },
+        .Change(.File { parent: Inode { number: 63 }, name: "a", size: 15120 }),
+        .Change(.Directory { parent: ROOT, name: "0123456789012345678901234567890" }),
+        .Change(.Move { parent: ROOT, name: "new" }),
+        .Change(.Remove),
+    ]
+    for entry in entries {
+        let frame = Frame { slot: 127, generation: Serial.of(256), inode: Inode { number: 1 }, entry: entry.clone() }
+        let written = frame.encode()
+        let state = FrameState.read(written)
+        assert state is .Sound(back) && back == frame
+    }
+}
+
+test "the bytes of a frame are fixed" {
+    let bytes = FILE_FRAME.encode()
+    assert std.enc.hex_str(bytes[..19]) == "530309ffff050008010172656164696e677300"
+    for i in 0..127 { assert bytes[127 + i] == 255 - bytes[i] }
+    assert bytes[254] == 1 && bytes[255] == 0
+}
+
+test "changing any single bit of a frame is noticed" {
+    let good = FILE_FRAME.encode()
+    for bit in 0..FRAME * 8 {
+        let bytes = good
+        bytes[bit / 8] ^= 1 << (bit % 8).to_u8()
+        assert !(FrameState.read(bytes) is .Sound(_))
+    }
+}
+
+test "a frame without its commit byte is torn, whatever else it holds" {
+    let bytes = FILE_FRAME.encode()
+    bytes[255] = 0xff
+    assert FrameState.read(bytes) is .Torn
+    bytes[30] = 0
+    assert FrameState.read(bytes) is .Torn
+}
+
+test "names that cannot be typed as a path never load" {
+    for name in ["", ".", "..", "a/b", "a b", "tab\t"] {
+        let entry: Entry = .Change(.Directory { parent: ROOT, name: name.clone() })
+        assert FrameState.read(Frame { entry, ..FILE_FRAME }.encode()) is .Damaged
+    }
+}

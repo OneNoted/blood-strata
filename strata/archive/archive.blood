@@ -1,0 +1,101 @@
+namespace strata
+
+pub const ARCHIVE_LIMIT: u64 = 944
+const HEADER_FIELDS: [u8; 6] = [0x53, 0x54, 0x52, 0x41, 1, 16]
+
+pub struct Archive { pub records: Vec<Record> }
+
+@derive(Copy, Eq)
+pub enum ArchiveError {
+    NotAnArchive
+    NothingCaptured
+    Gap { from: u64, to: u64 }
+    Conflict { serial: u64 }
+    Full
+    NoSuchSerial { serial: u64 }
+}
+
+impl std.Show for ArchiveError {
+    fn show(error: ArchiveError, mut out: str) {
+        match error {
+            .NotAnArchive => out.push("not a telemetry archive"),
+            .NothingCaptured => out.push("the journal holds no committed records"),
+            .Gap { from, to } => out.push("nothing connects serial $from to serial $to"),
+            .Conflict(serial) => out.push("serial $serial is already archived with another reading"),
+            .Full => out.push("an archive holds at most $ARCHIVE_LIMIT records"),
+            .NoSuchSerial(serial) => out.push("serial $serial is not in this archive"),
+        }
+    }
+}
+
+priv fn header(count: u64) -> [u8; 16] {
+    let bytes: [u8; 16] = [0; 16]
+    let _ = std.slice.copy_from(mut bytes[..6], HEADER_FIELDS)
+    std.bytes.store_u16_le_slice(mut bytes, 6, count.to_u16())
+    for i in 0..8 { bytes[8 + i] = ~bytes[i] }
+    bytes
+}
+
+pub fn Archive.encode(archive: Archive) -> Vec<u8> {
+    let bytes = std.bytes.Bytes.with_capacity((archive.records.len() + 1) * SLOT)
+    bytes.push_bytes(header(archive.records.len()))
+    for record in archive.records { bytes.push_bytes(record.encode()) }
+    bytes.into_vec()
+}
+
+pub fn Archive.decode(bytes: [u8]) -> Archive fails { ArchiveError } {
+    if bytes.len() < SLOT || bytes.len() % SLOT != 0 { fail .NotAnArchive }
+    let count = bytes.len() / SLOT - 1
+    if count > ARCHIVE_LIMIT || bytes[..SLOT] != header(count) { fail .NotAnArchive }
+    let records: Vec<Record> = Vec.with_capacity(count)
+    for i in 1..=count {
+        let .Committed(record) = Slot.read(bytes[i * SLOT..(i + 1) * SLOT]) else { fail .NotAnArchive }
+        if i > 1 && record.serial != records[i - 2].serial.next() { fail .NotAnArchive }
+        records.push(record)
+    }
+    Archive { records }
+}
+
+pub fn Archive.position(archive: Archive, serial: Serial) -> Option<u64> {
+    if archive.records.is_empty() { return .None }
+    let offset = serial.since(archive.records[0].serial)
+    if offset < archive.records.len() { .Some(offset) } else { .None }
+}
+
+pub fn Archive.merge(archive: Archive, captured: [Record]) -> Archive fails { ArchiveError } {
+    if captured.len() == 0 { fail .NothingCaptured }
+    let records = archive.records.clone()
+    let linked = records.is_empty()
+    for record in captured {
+        if archive.position(record.serial) is .Some(at) {
+            if archive.records[at] != record { fail .Conflict(record.serial.to_u64()) }
+            linked = true
+        } else if records.is_empty() || record.serial == records[records.len() - 1].serial.next() {
+            if records.len() == ARCHIVE_LIMIT { fail .Full }
+            records.push(record)
+            linked = true
+        } else if linked || record.serial.since(records[0].serial) < 0x8000 {
+            fail .Gap { from: records[records.len() - 1].serial.to_u64(), to: record.serial.to_u64() }
+        }
+    }
+    if !linked { fail .Gap { from: captured[captured.len() - 1].serial.to_u64(), to: records[0].serial.to_u64() } }
+    Archive { records }
+}
+
+pub fn Archive.since(archive: Archive, serial: Serial) -> [Record] fails { ArchiveError } {
+    let .Some(at) = archive.position(serial) else { fail .NoSuchSerial(serial.to_u64()) }
+    archive.records.view_of()[at + 1..]
+}
+
+pub fn Archive.latest(archive: Archive, count: u64) -> [Record] {
+    archive.records.view_of()[archive.records.len() - std.num.min(count, archive.records.len())..]
+}
+
+pub fn Archive.sensors(archive: Archive) -> Vec<u8> {
+    let sensors: Vec<u8> = []
+    for record in archive.records {
+        if !sensors.contains(record.reading.sensor) { sensors.push(record.reading.sensor) }
+    }
+    sensors.sort()
+    sensors
+}

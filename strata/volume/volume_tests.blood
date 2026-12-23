@@ -1,0 +1,250 @@
+namespace strata
+
+priv fn formatted() -> Chip fails { VolumeError } {
+    let chip = Chip.new(VOLUME)
+    let _ = Volume.format(mut chip)?
+    chip
+}
+
+priv fn read_path(mut chip: Chip, path: str) -> Vec<u8> fails { VolumeError } {
+    let volume = Volume.mount(mut chip)?
+    volume.read(mut chip, volume.tree.find(path)?)?
+}
+
+priv fn stops(mut chip: Chip) -> Option<(u64, Damage)> {
+    if (try Volume.mount(mut chip)).err() is .Some(.Unreadable { slot, damage, .. }) { .Some((slot, damage)) } else { .None }
+}
+
+const FIRST_BANK: Bank = Bank { index: 0, generation: Serial.of(1) }
+const ONE: Inode = Inode { number: 1 }
+
+test "files of every length come back whole" {
+    let chip = formatted()?
+    let volume = Volume.mount(mut chip)?
+    for size in [0u64, 1, 119, 120, 121, 245, 1200] {
+        let data: Vec<u8> = [i.to_u8() for i in 0..size]
+        volume.put(mut chip, "/raw", data)?
+        assert read_path(mut chip, "/raw")? == data
+    }
+}
+
+test "a cut replacement leaves the old file and an exact budget is enough" {
+    let chip = formatted()?
+    let volume = Volume.mount(mut chip)?
+    volume.put(mut chip, "/raw", [99])?
+    chip.power = .Some(767)
+    assert (try volume.put(mut chip, "/raw", [7u8; 200])).err() is .Some(.Flash(.PowerCut))
+    chip.power = .Some(512)
+    let restored = Volume.mount(mut chip)?
+    assert restored.orphans == 2 && restored.torn == 1
+    assert read_path(mut chip, "/raw")? == [99]
+    restored.put(mut chip, "/raw", [25])?
+    assert chip.power == .Some(0)
+    assert (try restored.rename(mut chip, "/raw", "/other")).err() is .Some(.Flash(.PowerCut))
+    assert read_path(mut chip, "/raw")? == [25]
+}
+
+test "directories move with everything in them and freed inodes are used again" {
+    let chip = formatted()?
+    let volume = Volume.mount(mut chip)?
+    volume.make_directory(mut chip, "/src")?
+    volume.put(mut chip, "/src/x", [1])?
+    volume.make_directory(mut chip, "/dst")?
+    assert (try volume.remove(mut chip, "/src")).err() is .Some(.NotEmpty)
+    assert (try volume.rename(mut chip, "/src", "/dst")).err() is .Some(.Exists)
+    assert (try volume.make_directory(mut chip, "/src")).err() is .Some(.Exists)
+    assert (try volume.put(mut chip, "/src", [])).err() is .Some(.IsDirectory)
+    volume.rename(mut chip, "/src", "/dst/sub")?
+    volume.rename(mut chip, "/dst/sub", "/dst/sub")?
+    let restored = Volume.mount(mut chip)?
+    assert restored.tree.find("/dst/sub/x")?.to_u64() == 2
+    restored.remove(mut chip, "/dst/sub/x")?
+    restored.make_directory(mut chip, "/reuse")?
+    assert Volume.mount(mut chip)?.tree.find("/reuse")?.to_u64() == 2
+}
+
+test "compaction keeps what is live and leaves the other bank to fall back on" {
+    let chip = formatted()?
+    let volume = Volume.mount(mut chip)?
+    volume.put(mut chip, "/file", [4u8; 250])?
+    volume.put(mut chip, "/file", [8u8; 121])?
+    volume.make_directory(mut chip, "/new")?
+    volume.rename(mut chip, "/file", "/new/file")?
+    volume.compact(mut chip)?
+    assert volume.bank.index == 1 && volume.next == 5
+    assert volume.space() == Space { live: 4, free: 123, reclaimable: 0 }
+    assert read_path(mut chip, "/new/file")? == [8u8; 121]
+    volume.compact(mut chip)?
+    assert volume.bank == Bank { index: 0, generation: Serial.of(3) }
+    assert chip.erased == VOLUME.sector
+}
+
+test "a cut compaction leaves the old bank in charge" {
+    let chip = formatted()?
+    let volume = Volume.mount(mut chip)?
+    volume.make_directory(mut chip, "/stable")?
+    for bytes in [0u64, 88, 255, 256, 300, 511] {
+        chip.power = .Some(bytes)
+        assert (try volume.compact(mut chip)).err() is .Some(.Flash(.PowerCut))
+        volume = Volume.mount(mut chip)?
+        assert volume.bank.index == 0 && volume.tree.find("/stable")? == ONE
+    }
+}
+
+test "a full volume can still replace and remove" {
+    let chip = formatted()?
+    let volume = Volume.mount(mut chip)?
+    volume.put(mut chip, "/full", [1u8; 15120])?
+    assert volume.space().free == 0
+    assert (try volume.make_directory(mut chip, "/extra")).err() is .Some(.NoSpace)
+    assert (try volume.put(mut chip, "/huge", [1u8; 15121])).err() is .Some(.TooLarge)
+    assert chip.erased == 0
+    volume.put(mut chip, "/full", [2u8; 15120])?
+    assert read_path(mut chip, "/full")? == [2u8; 15120]
+    chip.power = .Some(5000)
+    assert (try volume.remove(mut chip, "/full")).err() is .Some(.Flash(.PowerCut))
+    assert read_path(mut chip, "/full")? == [2u8; 15120]
+    chip.power = .None
+    volume.remove(mut chip, "/full")?
+    assert volume.next == 1 && Volume.mount(mut chip)?.tree.inodes().is_empty()
+}
+
+test "a part that cannot hold a volume is refused" {
+    for part in [TINY, Geometry { page: 256, sector: 4096, sectors: 3 }, Geometry { page: 256, sector: 4096, sectors: 64 }] {
+        let chip = Chip.new(part)
+        assert (try Volume.mount(mut chip)).err() is .Some(.Unfit)
+    }
+}
+
+test "the newer of two banks wins, across the end of the generations" {
+    let chip = Chip.new(VOLUME)
+    assert (try Volume.select(mut chip)).err() is .Some(.Unreadable { damage: .Header, .. })
+    let old = Bank { index: 0, generation: Serial.of(65535) }
+    seal(mut chip, old, 0)?
+    chip.power = .Some(255)
+    assert (try seal(mut chip, old.successor(), 0)).err() is .Some(.PowerCut)
+    assert Volume.select(mut chip)?.0 == old
+    chip.power = .None
+    erase_bank(mut chip, old.successor())?
+    seal(mut chip, old.successor(), 0)?
+    assert Volume.select(mut chip)?.0 == Bank { index: 1, generation: Serial.of(0) }
+}
+
+test "two banks of the same generation are not chosen between" {
+    let chip = formatted()?
+    seal(mut chip, Bank { index: 1, generation: Serial.of(1) }, 0)?
+    assert stops(mut chip) == .Some((0, .Conflict))
+}
+
+test "a damaged newest header is reported instead of going back in time" {
+    let chip = formatted()?
+    seal(mut chip, FIRST_BANK.successor(), 0)?
+    for (at, byte) in [(3u64, 77u8), (0, 0x52), (255, 1), (200, 0)] {
+        let spoiled = chip.clone()
+        spoiled.bytes[bank_size(VOLUME) + at] = byte
+        assert stops(mut spoiled) == .Some((0, .Header))
+    }
+}
+
+test "a bank being erased is out of the way at every byte" {
+    let chip = formatted()?
+    let newest = FIRST_BANK.successor()
+    seal(mut chip, newest, 0)?
+    for bytes in 0..=FRAME {
+        let cut = chip.clone()
+        cut.power = .Some(bytes)
+        let _ = try erase_bank(mut cut, FIRST_BANK)
+        assert Volume.mount(mut cut)?.bank == newest
+    }
+}
+
+test "chunks without their file are orphans" {
+    let chip = formatted()?
+    write_frame(mut chip, FIRST_BANK, 1, ONE, .Chunk { part: 0, bytes: [1u8; 120] })?
+    chip.power = .Some(255)
+    let _ = try write_frame(mut chip, FIRST_BANK, 2, ONE, .Change(.File { parent: ROOT, name: "file", size: 120 }))
+    chip.power = .None
+    let volume = Volume.mount(mut chip)?
+    assert volume.orphans == 1 && volume.torn == 1 && volume.next == 3 && volume.tree.inodes().is_empty()
+    write_frame(mut chip, FIRST_BANK, 3, ONE, .Change(.File { parent: ROOT, name: "empty", size: 0 }))?
+    assert Volume.mount(mut chip)?.orphans == 1
+}
+
+test "a file must follow exactly its own chunks" {
+    let full: [u8; 120] = [1; 120]
+    let other = Inode { number: 2 }
+    let broken: Vec<(Vec<(Inode, u64)>, u64)> = [
+        ([], 10),
+        ([(ONE, 0)], 119),
+        ([(ONE, 0)], 121),
+        ([(other, 0)], 120),
+        ([(ONE, 0), (ONE, 1)], 120),
+    ]
+    for (parts, size) in broken {
+        let chip = formatted()?
+        let slot: u64 = 1
+        for (inode, part) in parts {
+            write_frame(mut chip, FIRST_BANK, slot, inode, .Chunk { part, bytes: full })?
+            slot += 1
+        }
+        write_frame(mut chip, FIRST_BANK, slot, ONE, .Change(.File { parent: ROOT, name: "a", size }))?
+        assert stops(mut chip) == .Some((slot, .Extent))
+    }
+    let chip = formatted()?
+    write_frame(mut chip, FIRST_BANK, 1, ONE, .Chunk { part: 1, bytes: full })?
+    assert stops(mut chip) == .Some((1, .Extent))
+}
+
+test "mounting stops at the first damaged frame, gap or impossible change" {
+    let chip = formatted()?
+    write_frame(mut chip, FIRST_BANK, 1, ONE, .Change(.Directory { parent: ROOT, name: "a" }))?
+    let gap = chip.clone()
+    write_frame(mut gap, FIRST_BANK, 3, Inode { number: 2 }, .Change(.Directory { parent: ROOT, name: "b" }))?
+    assert stops(mut gap) == .Some((2, .Hole))
+    let twice = chip.clone()
+    write_frame(mut twice, FIRST_BANK, 2, Inode { number: 2 }, .Change(.Directory { parent: ROOT, name: "a" }))?
+    assert stops(mut twice) == .Some((2, .Namespace))
+    let stale = chip.clone()
+    write_frame(mut stale, Bank { index: 0, generation: Serial.of(9) }, 2, ONE, .Change(.Remove))?
+    assert stops(mut stale) == .Some((2, .Frame))
+    chip.bytes[FRAME + 10] = 0
+    assert stops(mut chip) == .Some((1, .Frame))
+}
+
+test "a snapshot is complete or not used" {
+    let chip = Chip.new(VOLUME)
+    seal(mut chip, FIRST_BANK, 1)?
+    assert stops(mut chip) == .Some((1, .Snapshot))
+    write_frame(mut chip, FIRST_BANK, 1, ONE, .Chunk { part: 0, bytes: [0u8; 120] })?
+    assert stops(mut chip) == .Some((1, .Snapshot))
+}
+
+test "any history of edits survives power cuts at any byte" {
+    verify.property(seed: 5, trials: 12) { mut t =>
+        let chip = formatted() ?? return false
+        let volume = Volume.mount(mut chip) ?? return false
+        for _ in 0..t.uint_span(1, 30) {
+            let before = contents_of(volume, mut chip) ?? return false
+            if t.bool() { chip.power = .Some(t.uint_span(0, 9000)) }
+            let path = "/${t.pick(4)}"
+            let data: Vec<u8> = [t.pick(256).to_u8() for _ in 0..t.pick(2500)]
+            let outcome = match t.pick(6) {
+                0 => try volume.remove(mut chip, path),
+                1 => try volume.rename(mut chip, path, "/${t.pick(4)}"),
+                2 => try volume.compact(mut chip),
+                _ => try volume.put(mut chip, path, data),
+            }
+            chip.power = .None
+            let expected = if outcome.is_ok() { contents_of(volume, mut chip) ?? return false } else { before }
+            volume = Volume.mount(mut chip) ?? return false
+            if (contents_of(volume, mut chip) ?? return false) != expected { return false }
+        }
+        true
+    }
+}
+
+priv fn contents_of(volume: Volume, mut chip: Chip) -> Vec<(str, Vec<u8>)> fails { VolumeError } {
+    let found: Vec<(str, Vec<u8>)> = []
+    for inode in volume.tree.inodes() { found.push((volume.tree.path(inode), volume.read(mut chip, inode)?)) }
+    found
+}

@@ -1,0 +1,40 @@
+namespace strata.cli
+
+pub enum Fault {
+    Usage(str)
+    Io(std.sys.IoError)
+    NotARing { path: str }
+    NotAVolume { path: str }
+    Ring(strata.RingError)
+    Volume(strata.VolumeError)
+    Archive(strata.ArchiveError)
+    Events { path: str, cause: strata.EventError }
+    Samples { path: str, cause: strata.TraceError }
+    PowerCut { moved: u64 }
+}
+
+pub fn Fault.status(fault: Fault) -> u8 {
+    match fault {
+        .Usage(_) => 2,
+        .Io(_) => 4,
+        .PowerCut { .. } => 5,
+        _ => 3,
+    }
+}
+
+impl std.Show for Fault {
+    fn show(fault: Fault, mut out: str) {
+        match fault {
+            .Usage(message) => out.push(message),
+            .Io(error) => out.push("${error.path}: ${error.kind.message()}"),
+            .NotARing(path) => out.push("$path is not a ring image: expected 256 bytes, or 2 to ${strata.MOST_SECTORS} sectors of ${strata.REAL_SECTOR} bytes"),
+            .NotAVolume(path) => out.push("$path is not a volume image: expected ${strata.VOLUME.size()} bytes"),
+            .Ring(cause) => out.push("$cause"),
+            .Volume(cause) => out.push("$cause"),
+            .Archive(cause) => out.push("$cause"),
+            .Events { path, cause } => out.push("$path, $cause"),
+            .Samples { path, cause } => out.push("$path: $cause"),
+            .PowerCut(moved) => out.push("power cut after $moved bytes"),
+        }
+    }
+}

@@ -1,0 +1,153 @@
+namespace strata
+
+pub const FRAME: u64 = 256
+pub const INODES: u64 = 64
+pub const NAME_LIMIT: u64 = 31
+pub const CHUNK_BYTES: u64 = 120
+
+@derive(Copy, Eq, std.Hash, std.Show)
+pub struct Inode { priv number: u8 }
+
+pub const ROOT: Inode = Inode { number: 0 }
+
+pub fn Inode.of(number: u8) -> Option<Inode> { if number.to_u64() < INODES { .Some(Inode { number }) } else { .None } }
+
+pub fn Inode.to_u64(inode: Inode) -> u64 { inode.number.to_u64() }
+
+@derive(Eq)
+pub enum Change {
+    File { parent: Inode, name: str, size: u64 }
+    Directory { parent: Inode, name: str }
+    Move { parent: Inode, name: str }
+    Remove
+}
+
+@derive(Eq)
+pub enum Entry {
+    Seal { bank: u64, frames: u64 }
+    Chunk { part: u64, bytes: [u8; 120] }
+    Change(Change)
+}
+
+@derive(Eq)
+pub struct Frame {
+    pub slot: u64
+    pub generation: Serial
+    pub inode: Inode
+    pub entry: Entry
+}
+
+pub enum FrameState {
+    Erased
+    Torn
+    Damaged
+    Sound(Frame)
+}
+
+const MAGIC: u8 = 'S'
+const VERSION: u8 = 1
+const HALF: u64 = 127
+const VERSION_AT: u64 = 254
+const SEALED_AT: u64 = 255
+const BODY_AT: u64 = 6
+
+pub fn is_name(name: str) -> bool {
+    if name.len() == 0 || name.len() > NAME_LIMIT || name == "." || name == ".." { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c <= ' ' || c > '~' || c == '/' { return false }
+    }
+    true
+}
+
+pub fn chunks_for(size: u64) -> u64 { (size + CHUNK_BYTES - 1) / CHUNK_BYTES }
+
+pub fn Change.chunks(change: Change) -> u64 {
+    match change {
+        .File { size, .. } => chunks_for(size),
+        _ => 0,
+    }
+}
+
+priv fn Entry.kind(entry: Entry) -> u8 {
+    match entry {
+        .Seal { .. } => 1,
+        .Chunk { .. } => 2,
+        .Change(change) => match change {
+            .File { .. } => 3,
+            .Directory { .. } => 4,
+            .Move { .. } => 5,
+            .Remove => 6,
+        },
+    }
+}
+
+priv fn put_name(mut bytes: [u8; 256], parent: Inode, name: str, size: u64) {
+    bytes[BODY_AT] = parent.number
+    bytes[7] = name.len().to_u8()
+    std.bytes.store_u16_le_slice(mut bytes, 8, size.to_u16())
+    let _ = std.slice.copy_from(mut bytes[10..10 + name.len()], name)
+}
+
+pub fn Frame.encode(frame: Frame) -> [u8; 256] {
+    let bytes: [u8; 256] = [0; 256]
+    bytes[0] = MAGIC
+    bytes[1] = frame.entry.kind()
+    bytes[2] = frame.slot.to_u8()
+    std.bytes.store_u16_le_slice(mut bytes, 3, frame.generation.to_u64().to_u16())
+    bytes[5] = frame.inode.number
+    match frame.entry {
+        .Seal { bank, frames } => {
+            bytes[BODY_AT] = frames.to_u8()
+            bytes[7] = bank.to_u8()
+        },
+        .Chunk { part, bytes: content } => {
+            bytes[BODY_AT] = part.to_u8()
+            let _ = std.slice.copy_from(mut bytes[7..HALF], content)
+        },
+        .Change(change) => match change {
+            .File { parent, name, size } => put_name(mut bytes, parent, name, size),
+            .Directory { parent, name } | .Move { parent, name } => put_name(mut bytes, parent, name, 0),
+            .Remove => {},
+        },
+    }
+    for i in 0..HALF { bytes[HALF + i] = ~bytes[i] }
+    bytes[VERSION_AT] = VERSION
+    bytes
+}
+
+priv fn change_in(bytes: [u8]) -> Option<Change> {
+    if bytes[1] == 6 { return .Some(.Remove) }
+    let parent = Inode.of(bytes[BODY_AT])?
+    let length = bytes[7].to_u64()
+    if length > NAME_LIMIT { return .None }
+    let name = std.text.from_utf8_slice(bytes[10..10 + length]) ?? return .None
+    if !is_name(name) { return .None }
+    match bytes[1] {
+        3 => .Some(.File { parent, name, size: std.bytes.load_u16_le(bytes, 8).to_u64() }),
+        4 => .Some(.Directory { parent, name }),
+        5 => .Some(.Move { parent, name }),
+        _ => .None,
+    }
+}
+
+priv fn Frame.decode(bytes: [u8]) -> Option<Frame> {
+    let entry: Entry = match bytes[1] {
+        1 => .Seal { bank: bytes[7].to_u64(), frames: bytes[BODY_AT].to_u64() },
+        2 => {
+            let content: [u8; 120] = [0; 120]
+            let _ = std.slice.copy_from(mut content, bytes[7..HALF])
+            .Chunk { part: bytes[BODY_AT].to_u64(), bytes: content }
+        },
+        _ => .Change(change_in(bytes)?),
+    }
+    let generation = Serial.of(std.bytes.load_u16_le(bytes, 3))
+    .Some(Frame { slot: bytes[2].to_u64(), generation, inode: Inode.of(bytes[5])?, entry })
+}
+
+pub fn FrameState.read(bytes: [u8]) -> FrameState requires bytes.len() == FRAME {
+    if erased(bytes) { return .Erased }
+    if bytes[SEALED_AT] == 0xff { return .Torn }
+    let .Some(frame) = Frame.decode(bytes) else { return .Damaged }
+    if frame.encode() == bytes { .Sound(frame) } else { .Damaged }
+}

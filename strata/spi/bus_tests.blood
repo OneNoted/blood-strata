@@ -1,0 +1,59 @@
+namespace strata
+
+test "a status poll is sixteen clock pulses" {
+    let bus = Bus.new(Chip.new(TINY))
+    assert !bus.busy()?
+    assert bus.trace.len() == 36
+    assert [sample for sample in bus.trace if sample & CLOCK != 0].len() == 16
+}
+
+test "every byte can be read over the wire" {
+    let bytes: Vec<u8> = [i.to_u8() for i in 0..256]
+    let bus = Bus.new(Chip.holding(TINY, bytes.clone()))
+    confirm(mut bus, 0, bytes)?
+}
+
+test "programs and erases poll until the flash is ready" {
+    let bus = Bus.new(Chip.new(TINY))
+    program(mut bus, 64, [0, 99, 33])?
+    assert bus.wire.device.chip.bytes[65] == 99
+    erase(mut bus, 64)?
+    assert blank(mut bus, 64, 64)?
+    assert bus.wire.device.chip.wear[1] == 1
+}
+
+test "a power cut ends the trace with a reset" {
+    let bus = Bus.new(Chip.new(TINY))
+    bus.wire.device.chip.power = .Some(1)
+    assert (try program(mut bus, 0, [0, 0])).err() is .Some(.PowerCut)
+    assert bus.trace[bus.trace.len() - 1] == RESET | DESELECT | FROM_FLASH
+    assert bus.wire.device.chip.bytes[0] == 0 && bus.wire.device.chip.bytes[1] == 255
+    assert bus.wire.device.status() == 0
+}
+
+test "a locked sector refuses a program" {
+    let bus = Bus.new(Chip.new(TINY))
+    bus.wire.device.chip.locked[0] = true
+    assert (try program(mut bus, 0, [0])).err() is .Some(.Refused(0))
+    assert blank(mut bus.wire.device.chip, 0, 64)?
+}
+
+test "a cut ring write over SPI leaves the same bytes as a direct one" {
+    for bytes in 0..=80 {
+        let direct = full_ring()
+        direct.power = .Some(bytes)
+        let bus = Bus.new(direct.clone())
+        let ring = Ring.open(mut direct)?
+        let wired = Ring.open(mut bus)?
+        let here = try ring.append(mut direct, ODD)
+        let there = try wired.append(mut bus, ODD)
+        assert here.is_ok() == (bytes == 80) && there.is_ok() == here.is_ok()
+        assert bus.wire.device.chip.bytes == direct.bytes
+    }
+}
+
+test "an inconsistent ring is never written" {
+    let bus = Bus.new(planted([(0, 0), (16, 0)]))
+    assert (try Ring.open(mut bus)).err() is .Some(.Inconsistent(16))
+    assert !bus.wire.device.writes_enabled
+}

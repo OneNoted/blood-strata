@@ -1,0 +1,140 @@
+namespace strata.cli
+
+const SLOTS_PER_LINE: u64 = 8
+
+priv fn WriteOptions.reading(write: WriteOptions) -> strata.Reading {
+    strata.Reading { sensor: write.sensor, tick: write.tick, value: write.value }
+}
+
+priv fn open_ring(mut chip: strata.Chip) -> strata.Ring fails { Fault } {
+    strata.Ring.open(mut chip) catch { cause => fail .Ring(cause) }
+}
+
+priv fn flash_fault(cause: strata.FlashError) -> Fault { .Ring(.Flash(cause)) }
+
+pub fn create_ring(path: str, sectors: Option<u64>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let part = strata.TINY
+    if sectors is .Some(count) {
+        if count > strata.MOST_SECTORS { fail .Usage("--sectors needs 2 to ${strata.MOST_SECTORS}") }
+        part = strata.Geometry.of_size(count * strata.REAL_SECTOR) ?? fail .Usage("--sectors needs 2 to ${strata.MOST_SECTORS}")
+    }
+    save_new(path, strata.Chip.new(part).bytes)?
+    say("$path: ${part.sectors} sectors of ${part.sector / strata.SLOT} slots, all erased")?
+}
+
+pub fn append(write: WriteOptions, cut: Option<u64>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let chip = load_ring(write.ring)?
+    let ring = open_ring(mut chip)?
+    chip.power = cut
+    let outcome = try ring.append(mut chip, write.reading())
+    save(write.ring, chip.bytes)?
+    match outcome {
+        .Ok(plan) => say("serial ${plan.serial.to_u64()} committed at byte ${plan.at}")?,
+        .Err(cause) => if cause is .PowerCut { fail .PowerCut(chip.programmed + chip.erased) } else { fail flash_fault(cause) },
+    }
+}
+
+pub fn list(path: str, csv: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let chip = load_ring(path)?
+    let records: Vec<strata.Record> = []
+    let ring = open_ring(mut chip)?
+    ring.each(mut chip) { _, record => records.push(record) } catch { cause => fail flash_fault(cause) }
+    records_table(records).show(csv)?
+}
+
+priv fn cell(slot: strata.Slot) -> str {
+    match slot {
+        .Erased => ".",
+        .Uncommitted => "torn",
+        .Committed(record) => "#${record.serial.to_u64()}",
+        _ => "bad",
+    }
+}
+
+pub fn map(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let chip = load_ring(path)?
+    let per_line = std.num.min(chip.part.sector / strata.SLOT, SLOTS_PER_LINE)
+    let line = per_line * strata.SLOT
+    let columns: Vec<str> = ["byte"]
+    for i in 0..per_line { columns.push("+${i * strata.SLOT}") }
+    let rows: Vec<Vec<str>> = []
+    let at: u64 = 0
+    while at < chip.bytes.len() {
+        if chip.part == strata.TINY || !strata.erased(chip.bytes[at..at + line]) {
+            let row: Vec<str> = ["$at"]
+            for i in 0..per_line { row.push(cell(strata.Slot.read(chip.bytes[at + i * strata.SLOT..at + (i + 1) * strata.SLOT]))) }
+            rows.push(row)
+        }
+        at += line
+    }
+    Table { columns, rows }.show(false)?
+}
+
+pub fn plan(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let chip = load_ring(path)?
+    let ring = open_ring(mut chip)?
+    let plan = ring.plan(mut chip) catch { cause => fail flash_fault(cause) }
+    let cost = strata.SLOT + if plan.erases { chip.part.sector } else { 0 }
+    say("serial ${plan.serial.to_u64()} goes to byte ${plan.at} and moves $cost bytes")?
+    if !plan.erases { return }
+    let lost: Vec<str> = []
+    let end = plan.at + chip.part.sector
+    ring.each(mut chip) { at, record => if at >= plan.at && at < end { lost.push("${record.serial.to_u64()}") } } catch {
+        cause => fail flash_fault(cause),
+    }
+    say("erasing sector ${plan.at / chip.part.sector} gives up ${if lost.is_empty() { "nothing" } else { "serials ${std.text.join(lost, ", ")}" }}")?
+}
+
+priv fn log_events(path: str, moments: [strata.Moment], endurance: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let chip = load_ring(path)?
+    let logger = strata.Logger.boot(chip) catch { cause => fail .Ring(cause) }
+    logger.chip.endurance = endurance
+    logger.run(moments)
+    save(path, logger.chip.bytes)?
+    let tally = logger.tally
+    say("arrived    ${tally.arrivals}")?
+    say("committed  ${tally.committed}")?
+    say("waiting    ${logger.pending()}")?
+    say("dropped    ${tally.dropped} by a full queue")?
+    say("lost       ${tally.lost} in ${tally.outages} power cuts")?
+    say("busy       ${tally.busy} of ${logger.now} ticks")?
+    let erases: u64 = 0
+    let most: u64 = 0
+    for count in logger.chip.wear {
+        erases += count
+        most = std.num.max(most, count)
+    }
+    say("erases     $erases, at most $most in one sector")?
+    if logger.stalled is .Some(cause) { say("stalled    $cause")? }
+}
+
+pub fn replay(path: str, events: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let text = read_text(events)?
+    let moments = strata.parse_events(text) catch { cause => fail .Events { path: events.clone(), cause } }
+    log_events(path, moments, 10_000)?
+}
+
+pub fn simulate(path: str, work: strata.Workload, endurance: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    log_events(path, work.events(), endurance)?
+}
+
+pub fn trace(write: WriteOptions, cut: Option<u64>, output: str, vcd: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let bus = strata.Bus.new(load_ring(write.ring)?)
+    let ring = strata.Ring.open(mut bus) catch { cause => fail .Ring(cause) }
+    bus.wire.device.chip.power = cut
+    let outcome = try ring.append(mut bus, write.reading())
+    if vcd { save(output, strata.waveform(bus.trace))? } else { save(output, bus.trace)? }
+    let ending = match outcome {
+        .Ok(plan) => "serial ${plan.serial.to_u64()} committed",
+        .Err(cause) => "$cause",
+    }
+    say("$output: ${bus.trace.len()} samples, $ending")?
+}
+
+pub fn verify(path: str, samples: str, output: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let recorded = read_file(samples)?
+    let start = load_ring(path)?
+    let chip = strata.replay_trace(start, recorded) catch { cause => fail .Samples { path: samples.clone(), cause } }
+    if output is .Some(target) { save(target, chip.bytes)? }
+    say("$samples: ${recorded.len()} samples are valid, ${chip.programmed} bytes programmed, ${chip.erased} erased")?
+}

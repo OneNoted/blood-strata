@@ -1,0 +1,241 @@
+namespace strata
+
+pub struct Volume {
+    pub part: Geometry
+    pub bank: Bank
+    pub tree: Tree
+    pub next: u64
+    pub torn: u64 = 0
+    pub orphans: u64 = 0
+}
+
+pub struct Scan {
+    pub volume: Volume
+    pub snapshot: u64
+    pub sealed: bool
+    pub damage: Option<Damage>
+}
+
+@derive(Copy)
+priv struct Chunks {
+    inode: Inode = ROOT
+    parts: u64 = 0
+    last_used: u64 = 0
+}
+
+priv fn used(bytes: [u8]) -> u64 {
+    let end = bytes.len()
+    while end > 0 && bytes[end - 1] == 0 { end -= 1 }
+    end
+}
+
+priv fn Chunks.follow(chunks: Chunks, inode: Inode, part: u64, bytes: [u8]) -> Option<Chunks> {
+    if inode == ROOT || (part > 0 && (chunks.inode != inode || chunks.parts != part)) { return .None }
+    .Some(Chunks { inode, parts: part + 1, last_used: used(bytes) })
+}
+
+priv fn Chunks.hold(chunks: Chunks, inode: Inode, size: u64) -> bool {
+    size == 0 || (chunks.inode == inode && chunks.parts == chunks_for(size) &&
+        chunks.last_used <= size - (chunks.parts - 1) * CHUNK_BYTES)
+}
+
+priv fn Scan.accept(mut scan: Scan, frame: Frame, mut waiting: Chunks) -> Option<Damage> {
+    let slot = scan.volume.next
+    match frame.entry {
+        .Seal { .. } => .Some(.Namespace),
+        .Chunk { part, bytes } => {
+            waiting = waiting.follow(frame.inode, part, bytes) ?? return .Some(.Extent)
+            scan.volume.orphans += 1
+            .None
+        },
+        .Change(change) => {
+            let creates = change is .File { .. } | .Directory { .. }
+            if slot <= scan.snapshot && (!creates || scan.volume.tree.node(frame.inode).is_some()) { return .Some(.Snapshot) }
+            if (try scan.volume.tree.check(frame.inode, change)).is_err() { return .Some(.Namespace) }
+            let size = if change is .File { size, .. } { size } else { 0 }
+            if !waiting.hold(frame.inode, size) { return .Some(.Extent) }
+            let parts = change.chunks()
+            scan.volume.tree.apply(frame.inode, change, slot - parts)
+            scan.volume.orphans -= parts
+            waiting = Chunks {}
+            .None
+        },
+    }
+}
+
+pub fn Volume.scan<F: Nor>(mut flash: F, bank: Bank, snapshot: u64, end: u64) -> Scan fails { FlashError } {
+    let part = flash.geometry()
+    let volume = Volume { part, bank, tree: Tree.new(), next: 1 }
+    let scan = Scan { volume, snapshot, sealed: snapshot == 0, damage: .None }
+    let waiting = Chunks {}
+    let bytes: [u8; 256] = [0; 256]
+    for slot in 1..end {
+        scan.volume.next = slot
+        flash.read(bank.at(part, slot), mut bytes)?
+        let problem: Option<Damage> = match FrameState.read(bytes) {
+            .Damaged => .Some(.Frame),
+            .Erased | .Torn if slot <= snapshot => .Some(.Snapshot),
+            .Erased => {
+                let after = bank.at(part, slot + 1)
+                let rest = bank.at(part, frames_per_bank(part)) - after
+                if !blank(mut flash, after, rest)? { scan.damage = .Some(.Hole) }
+                return scan
+            },
+            .Torn => {
+                scan.volume.torn += 1
+                waiting = Chunks {}
+                .None
+            },
+            .Sound(frame) => if frame.slot == slot && frame.generation == bank.generation {
+                scan.accept(frame, mut waiting)
+            } else { .Some(.Frame) },
+        }
+        if problem.is_none() && slot == snapshot {
+            scan.sealed = scan.volume.orphans == 0
+            if !scan.sealed { problem = .Some(.Snapshot) }
+        }
+        if problem.is_some() {
+            scan.damage = problem
+            return scan
+        }
+    }
+    scan.volume.next = end
+    scan
+}
+
+pub fn Volume.select<F: Nor>(mut flash: F) -> (Bank, u64) fails { VolumeError } {
+    let part = flash.geometry()
+    if part.page % FRAME != 0 || part.sectors % 2 != 0 || frames_per_bank(part) > MOST_FRAMES { fail .Unfit }
+    let first = Header.read(mut flash, 0) catch { cause => fail .Flash(cause) }
+    let second = Header.read(mut flash, 1) catch { cause => fail .Flash(cause) }
+    if first is .Suspect { fail .Unreadable { bank: 0, slot: 0, damage: .Header } }
+    if second is .Suspect { fail .Unreadable { bank: 1, slot: 0, damage: .Header } }
+    if first is .Sealed { bank: a, frames: a_frames } {
+        if second is .Sealed { bank: b, frames: b_frames } {
+            if a.generation.since(b.generation) == 1 { return (a, a_frames) }
+            if b.generation.since(a.generation) == 1 { return (b, b_frames) }
+            fail .Unreadable { bank: 0, slot: 0, damage: .Conflict }
+        }
+        return (a, a_frames)
+    }
+    if second is .Sealed { bank, frames } { return (bank, frames) }
+    fail .Unreadable { bank: 0, slot: 0, damage: .Header }
+}
+
+pub fn Volume.format<F: Nor>(mut flash: F) -> Volume fails { VolumeError } {
+    seal(mut flash, Bank { index: 0, generation: Serial.of(1) }, 0) catch { cause => fail .Flash(cause) }
+    Volume.mount(mut flash)?
+}
+
+pub fn Volume.mount<F: Nor>(mut flash: F) -> Volume fails { VolumeError } {
+    let (bank, snapshot) = Volume.select(mut flash)?
+    let end = frames_per_bank(flash.geometry())
+    let scan = Volume.scan(mut flash, bank, snapshot, end) catch { cause => fail .Flash(cause) }
+    if scan.damage is .Some(damage) { fail .Unreadable { bank: bank.index, slot: scan.volume.next, damage } }
+    scan.volume
+}
+
+pub fn Volume.read<F: Nor>(volume: Volume, mut flash: F, inode: Inode) -> Vec<u8> fails { VolumeError } {
+    let .Some(node) = volume.tree.node(inode) else { fail .Missing }
+    let .File { first, size } = node.content else { fail .IsDirectory }
+    let data: Vec<u8> = [0 for _ in 0..size]
+    for part in 0..chunks_for(size) {
+        let from = part * CHUNK_BYTES
+        let at = volume.bank.at(volume.part, first + part) + 7
+        flash.read(at, mut data[from..std.num.min(from + CHUNK_BYTES, size)]) catch { cause => fail .Flash(cause) }
+    }
+    data
+}
+
+@derive(Copy, Eq, std.Show)
+pub struct Space {
+    pub live: u64
+    pub free: u64
+    pub reclaimable: u64
+}
+
+pub fn Volume.space(volume: Volume) -> Space {
+    let live = volume.tree.frames()
+    Space { live, free: frames_per_bank(volume.part) - volume.next, reclaimable: volume.next - 1 - live }
+}
+
+priv fn Tree.parents_first(tree: Tree) -> Vec<Inode> {
+    let order: Vec<Inode> = []
+    let inodes = tree.inodes()
+    while order.len() < inodes.len() {
+        for inode in inodes {
+            let ready = tree.node(inode) is .Some(node) && (node.parent == ROOT || order.contains(node.parent))
+            if ready && !order.contains(inode) { order.push(inode) }
+        }
+    }
+    order
+}
+
+priv fn Volume.rebuild<F: Nor>(mut volume: Volume, mut flash: F, goal: Tree, written: Option<Inode>, data: [u8]) fails { VolumeError } {
+    let frames = goal.frames()
+    if frames >= frames_per_bank(volume.part) { fail .NoSpace }
+    let bank = volume.bank.successor()
+    erase_bank(mut flash, bank) catch { cause => fail .Flash(cause) }
+    let slot: u64 = 1
+    for inode in goal.parents_first() {
+        let .Some(node) = goal.node(inode) else { continue }
+        let parent = node.parent
+        let name = node.name.clone()
+        let change: Change = match node.content {
+            .Directory => .Directory { parent, name },
+            .File { size, .. } => .File { parent, name, size },
+        }
+        let kept: Vec<u8> = if change is .File { .. } && written != .Some(inode) { volume.read(mut flash, inode)? } else { [] }
+        let content: [u8] = if written == .Some(inode) { data } else { kept }
+        let next = slot + 1 + change.chunks()
+        write_entry(mut flash, bank, slot, inode, move change, content) catch { cause => fail .Flash(cause) }
+        slot = next
+    }
+    seal(mut flash, bank, frames) catch { cause => fail .Flash(cause) }
+    volume = Volume.mount(mut flash)?
+}
+
+pub fn Volume.compact<F: Nor>(mut volume: Volume, mut flash: F) fails { VolumeError } {
+    let goal = volume.tree.clone()
+    volume.rebuild(mut flash, goal, .None, [])?
+}
+
+priv fn Volume.commit<F: Nor>(mut volume: Volume, mut flash: F, inode: Inode, move change: Change, data: [u8]) fails { VolumeError } {
+    volume.tree.check(inode, change)?
+    let parts = change.chunks()
+    let first = volume.next
+    if first + parts >= frames_per_bank(volume.part) {
+        let goal = volume.tree.clone()
+        goal.apply(inode, change, 0)
+        return volume.rebuild(mut flash, goal, if change is .File { .. } { .Some(inode) } else { .None }, data)?
+    }
+    write_entry(mut flash, volume.bank, first, inode, change.clone(), data) catch { cause => fail .Flash(cause) }
+    volume.tree.apply(inode, change, first)
+    volume.next = first + parts + 1
+}
+
+pub fn Volume.put<F: Nor>(mut volume: Volume, mut flash: F, path: str, data: [u8]) fails { VolumeError } {
+    let Place { parent, name, inode } = volume.tree.place(path)?
+    if chunks_for(data.len()) + 2 > frames_per_bank(volume.part) { fail .TooLarge }
+    let target = if inode is .Some(old) { old } else { volume.tree.free_inode()? }
+    volume.commit(mut flash, target, .File { parent, name, size: data.len() }, data)?
+}
+
+pub fn Volume.make_directory<F: Nor>(mut volume: Volume, mut flash: F, path: str) fails { VolumeError } {
+    let Place { parent, name, inode } = volume.tree.place(path)?
+    if inode.is_some() { fail .Exists }
+    let fresh = volume.tree.free_inode()?
+    volume.commit(mut flash, fresh, .Directory { parent, name }, [])?
+}
+
+pub fn Volume.rename<F: Nor>(mut volume: Volume, mut flash: F, from: str, to: str) fails { VolumeError } {
+    let .Some(moved) = volume.tree.place(from)?.inode else { fail .Missing }
+    let Place { parent, name, inode } = volume.tree.place(to)?
+    if inode == .Some(moved) { return }
+    volume.commit(mut flash, moved, .Move { parent, name }, [])?
+}
+
+pub fn Volume.remove<F: Nor>(mut volume: Volume, mut flash: F, path: str) fails { VolumeError } {
+    let .Some(inode) = volume.tree.place(path)?.inode else { fail .Missing }
+    volume.commit(mut flash, inode, .Remove, [])?
+}

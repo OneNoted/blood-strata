@@ -1,0 +1,158 @@
+namespace strata
+
+@derive(Copy, Eq, std.Show)
+pub struct Head {
+    pub at: u64
+    pub serial: Serial
+}
+
+@derive(Copy, Eq)
+pub enum RingError {
+    Flash(FlashError)
+    Unfit
+    Inconsistent { at: u64 }
+}
+
+impl std.Show for RingError {
+    fn show(error: RingError, mut out: str) {
+        match error {
+            .Flash(cause) => out.push("$cause"),
+            .Unfit => out.push("a ring needs two or more sectors, pages of whole $SLOT byte slots and at most $MAX_SLOTS slots"),
+            .Inconsistent(at) => out.push("the record at byte $at does not belong to this ring"),
+        }
+    }
+}
+
+pub const MAX_SLOTS: u64 = 32767
+
+@derive(Copy)
+pub struct Ring {
+    pub part: Geometry
+    pub head: Option<Head>
+}
+
+@derive(Copy, Eq, std.Show)
+pub struct Plan {
+    pub at: u64
+    pub serial: Serial
+    pub erases: bool
+}
+
+@derive(Copy, Eq)
+priv enum Stage { Erase, Body, Commit }
+
+@derive(Copy)
+pub struct Write {
+    pub plan: Plan
+    priv stage: Stage
+    priv page: [u8; 16]
+}
+
+priv fn follows(older: Head, newer: Head, size: u64) -> bool {
+    let slots = (newer.at + size - older.at) % size / SLOT
+    let serials = newer.serial.since(older.serial)
+    serials > 0 && serials <= slots
+}
+
+pub fn Ring.open<F: Nor>(mut flash: F) -> Ring fails { RingError } {
+    let part = flash.geometry()
+    let size = part.size()
+    if part.sectors < 2 || part.page % SLOT != 0 || part.sector % part.page != 0 || size / SLOT > MAX_SLOTS { fail .Unfit }
+    let first: Option<Head> = .None
+    let last: Option<Head> = .None
+    let head: Option<Head> = .None
+    let buffer: [u8; 256] = [0; 256]
+    let at: u64 = 0
+    while at < size {
+        let offset = at % CHUNK
+        if offset == 0 { flash.read(at, mut buffer[..std.num.min(CHUNK, size - at)]) catch { cause => fail .Flash(cause) } }
+        if Slot.read(buffer[offset..offset + SLOT]) is .Committed(record) {
+            let here = Head { at, serial: record.serial }
+            if last is .Some(before) {
+                if !follows(before, here, size) {
+                    if head.is_some() || part.sector_start(before.at) == part.sector_start(at) {
+                        fail .Inconsistent(at)
+                    }
+                    head = last
+                }
+            } else {
+                first = .Some(here)
+            }
+            last = .Some(here)
+        }
+        at += SLOT
+    }
+    if head.is_some() && first is .Some(oldest) && last is .Some(newest) {
+        if !follows(newest, oldest, size) { fail .Inconsistent(oldest.at) }
+    }
+    Ring { part, head: if head.is_some() { head } else { last } }
+}
+
+pub fn Ring.each<F: Nor>(ring: Ring, mut flash: F, visit: (u64, Record) -> ()) fails { FlashError } {
+    let .Some(head) = ring.head else { return }
+    let bytes: [u8; 16] = [0; 16]
+    let size = ring.part.size()
+    for step in 1..=size / SLOT {
+        let at = (head.at + step * SLOT) % size
+        flash.read(at, mut bytes)?
+        if Slot.read(bytes) is .Committed(record) { visit(at, record) }
+    }
+}
+
+pub fn Ring.plan<F: Nor>(ring: Ring, mut flash: F) -> Plan fails { FlashError } {
+    let part = ring.part
+    let at: u64 = 0
+    let serial = Serial.of(0)
+    if ring.head is .Some(head) {
+        at = head.at + SLOT
+        serial = head.serial.next()
+    }
+    let end = if at == 0 { part.sector } else { part.sector_start(at - 1) + part.sector }
+    while at < end {
+        if blank(mut flash, at, SLOT)? { return Plan { at, serial, erases: false } }
+        at += SLOT
+    }
+    let sector = end % part.size()
+    Plan { at: sector, serial, erases: !blank(mut flash, sector, part.sector)? }
+}
+
+pub fn Ring.start<F: Nor>(ring: Ring, mut flash: F, reading: Reading) -> Write fails { FlashError } {
+    let plan = ring.plan(mut flash)?
+    let page = Record { serial: plan.serial, reading }.encode()
+    if plan.erases {
+        flash.start_erase(plan.at)?
+        return Write { plan, page, stage: .Erase }
+    }
+    flash.start_program(plan.at, page[..COMMIT_AT])?
+    Write { plan, page, stage: .Body }
+}
+
+pub fn Ring.poll<F: Nor>(mut ring: Ring, mut flash: F, mut write: Write) -> bool fails { FlashError } {
+    if flash.busy()? { return false }
+    let at = write.plan.at
+    match write.stage {
+        .Erase => {
+            if !blank(mut flash, at, ring.part.sector)? { fail .Mismatch(at) }
+            flash.start_program(at, write.page[..COMMIT_AT])?
+            write.stage = .Body
+            false
+        },
+        .Body => {
+            confirm(mut flash, at, write.page[..COMMIT_AT])?
+            flash.start_program(at + COMMIT_AT, write.page[COMMIT_AT..])?
+            write.stage = .Commit
+            false
+        },
+        .Commit => {
+            confirm(mut flash, at, write.page)?
+            ring.head = .Some(Head { at, serial: write.plan.serial })
+            true
+        },
+    }
+}
+
+pub fn Ring.append<F: Nor>(mut ring: Ring, mut flash: F, reading: Reading) -> Plan fails { FlashError } {
+    let write = ring.start(mut flash, reading)?
+    while !ring.poll(mut flash, mut write)? {}
+    write.plan
+}

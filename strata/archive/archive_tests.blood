@@ -1,0 +1,115 @@
+namespace strata
+
+priv fn series(first: u16, readings: [(u8, u16, u16)]) -> Archive {
+    let records: Vec<Record> = []
+    let serial = Serial.of(first)
+    for (sensor, tick, value) in readings {
+        records.push(Record { serial, reading: Reading { sensor, tick, value } })
+        serial = serial.next()
+    }
+    Archive { records }
+}
+
+priv fn run_of(first: u16, count: u64) -> Archive {
+    let readings: Vec<(u8, u16, u16)> = [(1u8, i.to_u16(), 42u16) for i in 0..count]
+    series(first, readings)
+}
+
+priv fn starting_at(first: u16, tick: u16, count: u64) -> Archive {
+    let readings: Vec<(u8, u16, u16)> = [(1u8, tick + i.to_u16(), 42u16) for i in 0..count]
+    series(first, readings)
+}
+
+test "an archive comes back across the end of the serial numbers" {
+    let archive = run_of(65535, 2)
+    let bytes = archive.encode()
+    assert bytes.len() == 48 && bytes.view_of()[..8] == b"STRA\x01\x10\x02\x00"
+    assert Archive.decode(bytes)?.records == archive.records
+    assert Archive.decode(run_of(0, 0).encode())?.records.is_empty()
+}
+
+test "changing any bit of an archive is noticed" {
+    let bytes = run_of(65535, 2).encode()
+    for bit in 0..bytes.len() * 8 {
+        let spoiled = bytes.clone()
+        spoiled[bit / 8] ^= 1 << (bit % 8).to_u8()
+        assert (try Archive.decode(spoiled)).err() is .Some(.NotAnArchive)
+    }
+    assert (try Archive.decode(bytes.view_of()[..47])).is_err()
+    assert (try Archive.decode([])).is_err()
+}
+
+test "overlapping captures are joined once" {
+    let archive = run_of(65534, 2).merge(run_of(65534, 3).records)?
+    assert archive.records.len() == 3
+    assert archive.merge(run_of(65534, 3).records)?.records == archive.records
+    assert archive.records[2].serial == Serial.of(0)
+}
+
+test "a gap, a conflict or an empty capture changes nothing" {
+    let archive = run_of(1, 1)
+    assert (try archive.merge([])).err() is .Some(.NothingCaptured)
+    assert (try archive.merge(run_of(3, 1).records)).err() is .Some(.Gap { from: 1, to: 3 })
+    assert (try archive.merge(starting_at(1, 9, 1).records)).err() is .Some(.Conflict(1))
+    assert (try archive.merge(run_of(65535, 1).records)).err() is .Some(.Gap { from: 65535, to: 1 })
+    let holes = [run_of(1, 1).records[0], run_of(3, 1).records[0]]
+    assert (try run_of(0, 0).merge(holes)).err() is .Some(.Gap { from: 1, to: 3 })
+}
+
+test "history that was trimmed is not asked for again" {
+    let whole = run_of(0, 8)
+    let trimmed = Archive { records: whole.latest(3).to_vec() }
+    assert trimmed.records.len() == 3 && trimmed.records[0].reading.tick == 5
+    assert trimmed.merge(whole.records)?.records == trimmed.records
+    assert whole.latest(20).len() == 8
+}
+
+test "an archive has an end" {
+    let full = run_of(0, ARCHIVE_LIMIT)
+    assert Archive.decode(full.encode())?.records.len() == ARCHIVE_LIMIT
+    assert (try full.merge(run_of(944, 1).records)).err() is .Some(.Full)
+}
+
+test "records after a serial" {
+    let archive = run_of(65535, 3)
+    assert archive.since(Serial.of(65535))?.len() == 2
+    assert archive.since(Serial.of(1))?.len() == 0
+    assert (try archive.since(Serial.of(2))).err() is .Some(.NoSuchSerial(2))
+}
+
+test "a summary tells a wrapped clock from one that went back" {
+    let archive = series(65535, [(255, 65535, 10), (0, 11, 1), (255, 10, 30), (255, 10, 5), (255, 9, 6)])
+    let summary = archive.summary(255)
+    assert summary.values.count == 4 && summary.values.low == 5 && summary.values.high == 30 && summary.values.mean() == 12
+    assert summary.wraps == 1 && summary.regressions == 1 && summary.repeats == 1
+    assert archive.summary(1).values.count == 0
+    assert archive.sensors() == [0, 255]
+}
+
+test "windows follow a wrapping clock and start again after a reset" {
+    let archive = series(0, [(3, 65534, 8), (3, 1, 3), (3, 2, 7), (3, 15, 88), (3, 13, 0)])
+    let found = [(w.epoch, w.offset, w.values.count, w.values.mean()) for w in archive.windows(3, 4)]
+    assert found == [(0u64, 0u64, 2u64, 5u64), (0, 4, 1, 7), (0, 16, 1, 88), (1, 0, 1, 0)]
+    assert archive.windows(4, 4).is_empty()
+}
+
+test "captures taken before the ring turns over add up to the whole history" {
+    verify.property(seed: 256, trials: 40) { mut t =>
+        let chip = Chip.new(TINY)
+        let first = t.uint_span(0, 65535).to_u16()
+        program(mut chip, 0, Record { serial: Serial.of(first), reading: ODD }.encode()) ?? return false
+        let ring = Ring.open(mut chip) ?? return false
+        let archive = Archive { records: [] }
+        let written: u64 = 1
+        for _ in 0..t.uint_span(1, 12) {
+            for _ in 0..t.uint_span(0, 11) {
+                let _ = ring.append(mut chip, Reading { tick: written.to_u16(), ..ODD }) ?? return false
+                written += 1
+            }
+            let captured: Vec<Record> = []
+            if (try ring.each(mut chip) { _, record => captured.push(record) }).is_err() { return false }
+            archive = archive.merge(captured) ?? return false
+        }
+        archive.records.len() == written && archive.records[0].serial == Serial.of(first)
+    }
+}

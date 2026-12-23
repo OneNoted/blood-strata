@@ -1,8 +1,0 @@
-namespace strata
-
-test "VCD represents idle duration and only changed signals" {
-    let text = waveform([9u8, 9u8, 8u8, 10u8])
-    let suffix = "#0\n1a\n0b\n0c\n1d\n0e\n0f\n#10\n0a\n#15\n1b\n#20\n"
-    assert text.len >= suffix.len
-    for i: u64 in 0..suffix.len { assert text.byte(text.len - suffix.len + i) == suffix.byte(i) }
-}

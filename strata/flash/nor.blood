@@ -1,0 +1,94 @@
+namespace strata
+
+@derive(Copy, Eq, std.Show)
+pub struct Geometry {
+    pub page: u64
+    pub sector: u64
+    pub sectors: u64
+}
+
+pub const TINY: Geometry = Geometry { page: 16, sector: 64, sectors: 4 }
+
+pub const REAL_SECTOR: u64 = 4096
+pub const MOST_SECTORS: u64 = 127
+
+pub fn Geometry.of_size(size: u64) -> Option<Geometry> {
+    if size == TINY.size() { return .Some(TINY) }
+    let sectors = size / REAL_SECTOR
+    if size % REAL_SECTOR != 0 || sectors < 2 || sectors > MOST_SECTORS { return .None }
+    .Some(Geometry { page: 256, sector: REAL_SECTOR, sectors })
+}
+
+pub fn Geometry.size(part: Geometry) -> u64 { part.sector * part.sectors }
+
+pub fn Geometry.sector_start(part: Geometry, at: u64) -> u64 { at - at % part.sector }
+
+@derive(Copy, Eq)
+pub enum FlashError {
+    PowerCut
+    Refused { at: u64 }
+    WornOut { at: u64 }
+    Mismatch { at: u64 }
+    Protocol
+}
+
+impl std.Show for FlashError {
+    fn show(error: FlashError, mut out: str) {
+        match error {
+            .PowerCut => out.push("power cut"),
+            .Refused(at) => out.push("the flash refused a command at byte $at"),
+            .WornOut(at) => out.push("the sector at byte $at has used up its erase cycles"),
+            .Mismatch(at) => out.push("byte $at does not read back as written"),
+            .Protocol => out.push("the flash did not answer as expected"),
+        }
+    }
+}
+
+pub trait Nor {
+    fn geometry(flash: Self) -> Geometry;
+    fn read(mut flash: Self, at: u64, mut into: [u8]) fails { FlashError };
+    fn start_program(mut flash: Self, at: u64, data: [u8]) fails { FlashError };
+    fn start_erase(mut flash: Self, sector: u64) fails { FlashError };
+    fn busy(mut flash: Self) -> bool fails { FlashError };
+}
+
+const CHUNK: u64 = 256
+const ERASED_CHUNK: [u8; 256] = [0xff; 256]
+
+pub fn erased(bytes: [u8]) -> bool requires bytes.len() <= CHUNK { bytes == ERASED_CHUNK[..bytes.len()] }
+
+pub fn blank<F: Nor>(mut flash: F, at: u64, size: u64) -> bool fails { FlashError } {
+    let buffer: [u8; 256] = [0; 256]
+    let done: u64 = 0
+    while done < size {
+        let step = std.num.min(CHUNK, size - done)
+        flash.read(at + done, mut buffer[..step])?
+        if !erased(buffer[..step]) { return false }
+        done += step
+    }
+    true
+}
+
+pub fn confirm<F: Nor>(mut flash: F, at: u64, expected: [u8]) fails { FlashError } {
+    let buffer: [u8; 256] = [0; 256]
+    let done: u64 = 0
+    while done < expected.len() {
+        let step = std.num.min(CHUNK, expected.len() - done)
+        flash.read(at + done, mut buffer[..step])?
+        let same = std.bytes.common_prefix_len(buffer[..step], expected[done..done + step])
+        if same < step { fail .Mismatch(at + done + same) }
+        done += step
+    }
+}
+
+pub fn program<F: Nor>(mut flash: F, at: u64, data: [u8]) fails { FlashError } {
+    flash.start_program(at, data)?
+    while flash.busy()? {}
+    confirm(mut flash, at, data)?
+}
+
+pub fn erase<F: Nor>(mut flash: F, sector: u64) fails { FlashError } {
+    flash.start_erase(sector)?
+    while flash.busy()? {}
+    if !blank(mut flash, sector, flash.geometry().sector)? { fail .Mismatch(sector) }
+}

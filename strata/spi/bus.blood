@@ -1,0 +1,95 @@
+namespace strata
+
+const ADDRESS_LIMIT: u64 = 0x100_0000
+
+pub struct Bus {
+    pub wire: Wire
+    pub trace: Vec<u8>
+}
+
+pub fn Bus.new(move chip: Chip) -> Bus {
+    let wire = Wire.new(move chip)
+    let trace: Vec<u8> = [wire.levels()]
+    Bus { wire, trace }
+}
+
+priv fn Bus.signal(mut bus: Bus, pins: u8) fails { FlashError } {
+    bus.wire.drive(pins)?
+    bus.trace.push(bus.wire.levels())
+}
+
+priv fn Bus.transfer(mut bus: Bus, byte: u8) -> u8 fails { FlashError } {
+    let answer: u8 = 0
+    for bit in 0..8u8 {
+        let data = if byte << bit & 0x80 != 0 { TO_FLASH } else { 0 }
+        bus.signal(data)?
+        bus.signal(data | CLOCK)?
+        answer = answer << 1 | if bus.wire.levels() & FROM_FLASH != 0 { 1 } else { 0 }
+    }
+    answer
+}
+
+priv fn Bus.open(mut bus: Bus, op: Opcode) fails { FlashError } {
+    bus.signal(0)?
+    let _ = bus.transfer(op.byte())?
+}
+
+priv fn Bus.open_at(mut bus: Bus, op: Opcode, at: u64) fails { FlashError } {
+    if at >= ADDRESS_LIMIT { fail .Refused(at) }
+    bus.open(op)?
+    for shift in [16u64, 8, 0] { let _ = bus.transfer((at >> shift).to_u8())? }
+}
+
+priv fn Bus.close(mut bus: Bus) fails { FlashError } {
+    bus.signal(0)?
+    bus.signal(DESELECT)?
+}
+
+priv fn Bus.status(mut bus: Bus) -> u8 fails { FlashError } {
+    bus.open(.ReadStatus)?
+    let status = bus.transfer(0)?
+    bus.close()?
+    status
+}
+
+priv fn Bus.enable_writes(mut bus: Bus) fails { FlashError } {
+    bus.open(.EnableWrites)?
+    bus.close()?
+    if bus.status()? != WRITES_ENABLED { fail .Protocol }
+}
+
+impl Nor for Bus {
+    fn geometry(bus: Bus) -> Geometry { bus.wire.device.chip.part }
+
+    fn read(mut bus: Bus, at: u64, mut into: [u8]) fails { FlashError } {
+        bus.open_at(.Read, at)?
+        for byte in mut into { byte = bus.transfer(0)? }
+        bus.close()?
+    }
+
+    fn start_program(mut bus: Bus, at: u64, data: [u8]) fails { FlashError } {
+        bus.enable_writes()?
+        bus.open_at(.Program, at)?
+        for byte in data { let _ = bus.transfer(byte)? }
+        bus.close()?
+    }
+
+    fn start_erase(mut bus: Bus, sector: u64) fails { FlashError } {
+        bus.enable_writes()?
+        bus.open_at(.EraseSector, sector)?
+        bus.close()?
+    }
+
+    fn busy(mut bus: Bus) -> bool fails { FlashError } {
+        if bus.status()? & BUSY == 0 { return false }
+        bus.wire.device.chip.move_byte() catch {
+            cause => {
+                bus.wire.reset()
+                bus.trace.push(bus.wire.levels() | RESET)
+                fail cause
+            },
+        }
+        bus.trace.push(bus.wire.levels() | PROGRESS)
+        true
+    }
+}

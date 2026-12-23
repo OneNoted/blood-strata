@@ -1,0 +1,52 @@
+namespace strata
+
+const ODD: Reading = Reading { sensor: 13, tick: 12345, value: 32768 }
+
+test "a record comes back with both bytes of every field" {
+    let record = Record { serial: Serial.of(65535), reading: ODD }
+    assert Slot.read(record.encode()) == .Committed(record)
+}
+
+test "the bytes on the flash are fixed" {
+    let bytes = Record { serial: Serial.of(16), reading: Reading { sensor: 5, tick: 160, value: 3878 } }.encode()
+    assert std.enc.hex_str(bytes) == "100005a000260feffffa5fffd9f05300"
+}
+
+test "changing any single bit of a record makes it unreadable" {
+    for bit in 0..SLOT * 8 {
+        let bytes = Record { serial: Serial.of(65535), reading: ODD }.encode()
+        bytes[bit / 8] ^= 1 << (bit % 8).to_u8()
+        assert !(Slot.read(bytes) is .Committed(_))
+    }
+}
+
+test "no set of bits an erase can raise turns one field into another" {
+    for value in 0..256 {
+        for raised in 0..65536 {
+            let field = value.to_u8()
+            let kept = field | (raised & 255).to_u8()
+            let pair = ~field | (raised >> 8).to_u8()
+            assert pair != ~kept || kept == field
+        }
+    }
+}
+
+test "each kind of damage has its own name" {
+    let slot: [u8; 16] = [0xff; 16]
+    assert "${Slot.read(slot)}" == "erased"
+    slot[0] = 0
+    assert "${Slot.read(slot)}" == "uncommitted"
+    slot[15] = 1
+    assert "${Slot.read(slot)}" == "bad marker"
+    slot[15] = 0
+    assert "${Slot.read(slot)}" == "bad tag"
+    slot = Record { serial: Serial.of(5), reading: ODD }.encode()
+    assert "${Slot.read(slot)}" == "committed 5"
+    slot[0] = 0
+    assert "${Slot.read(slot)}" == "bad pair"
+}
+
+test "serial numbers wrap" {
+    assert Serial.of(65535).next() == Serial.of(0)
+    assert Serial.of(2).since(Serial.of(65534)) == 4
+}

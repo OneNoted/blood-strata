@@ -1,0 +1,83 @@
+namespace strata
+
+priv fn at_tick(tick: u16) -> Reading { Reading { sensor: 1, tick, value: 42 } }
+
+priv fn ticks_of(mut chip: Chip) -> Vec<u16> fails { RingError } {
+    let ticks: Vec<u16> = []
+    let ring = Ring.open(mut chip)?
+    ring.each(mut chip) { _, record => ticks.push(record.reading.tick) } catch { cause => fail .Flash(cause) }
+    ticks
+}
+
+priv fn after(work: Workload, endurance: u64) -> Logger fails { RingError } {
+    let logger = Logger.boot(Chip.new(TINY))?
+    logger.chip.endurance = endurance
+    logger.run(work.events())
+    logger
+}
+
+test "the queue keeps the oldest samples and drops what does not fit" {
+    let logger = Logger.boot(Chip.new(TINY))?
+    for tick in 0..QUEUE_DEPTH { logger.sample(at_tick(tick.to_u16())) }
+    logger.sample(at_tick(99))
+    logger.run_until(1)
+    logger.sample(at_tick(8))
+    logger.run_until(1000)
+    assert logger.tally == Tally { arrivals: 10, committed: 9, dropped: 1, busy: 144, peak: 8 }
+    assert ticks_of(mut logger.chip)? == [0, 1, 2, 3, 4, 5, 6, 7, 8]
+}
+
+test "a power cut loses the queue and the write in flight once" {
+    let logger = Logger.boot(Chip.new(TINY))?
+    logger.sample(at_tick(1))
+    logger.sample(at_tick(2))
+    logger.run_until(1)
+    logger.power_cut()
+    logger.power_cut()
+    logger.run_until(100)
+    assert logger.tally.lost == 2 && logger.tally.outages == 2 && logger.tally.busy == 1
+    assert ticks_of(mut logger.chip)?.is_empty()
+}
+
+test "a stalled writer keeps its samples until the next boot" {
+    let logger = Logger.boot(Chip.new(TINY))?
+    logger.chip.locked[0] = true
+    logger.sample(at_tick(3))
+    logger.run_until(10)
+    assert logger.stalled is .Some(.Refused(0)) && logger.pending() == 1
+    logger.chip.locked[0] = false
+    logger.stalled = .None
+    logger.run_until(26)
+    assert logger.pending() == 0 && logger.tally.committed == 1
+}
+
+test "samples that come faster than the flash fill the queue" {
+    let tally = after(Workload { ticks: 32, sample_every: 1 }, 1)?.tally
+    assert tally == Tally { arrivals: 32, committed: 2, dropped: 22, busy: 32, peak: 8 }
+}
+
+test "a cut right after the last byte loses nothing" {
+    let tally = after(Workload { ticks: 64, sample_every: 16, cut_every: .Some(16) }, 1)?.tally
+    assert tally.committed == 4 && tally.lost == 0 && tally.outages == 4
+}
+
+test "worn out flash stops the writer when it has to erase" {
+    let logger = after(Workload { ticks: 400, sample_every: 16 }, 0)?
+    assert logger.stalled is .Some(.WornOut(0))
+    assert logger.tally.committed == 16 && logger.pending() == 8 && logger.tally.dropped == 1
+}
+
+test "every sample is committed, waiting, dropped or lost" {
+    verify.property(seed: 71, trials: 60) { mut t =>
+        let work = Workload {
+            ticks: t.uint_span(1, 900)
+            sample_every: t.uint_span(1, 90)
+            cut_every: if t.bool() { .Some(t.uint_span(1, 240)) } else { .None }
+        }
+        let logger = after(work, t.uint_span(0, 3)) ?? return false
+        let tally = logger.tally
+        logger.chip.lose_power()
+        let opened = Ring.open(mut logger.chip) ?? return false
+        tally.arrivals == tally.committed + logger.pending() + tally.dropped + tally.lost && opened.head == logger.ring.head
+    }
+}

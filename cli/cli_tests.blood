@@ -1,0 +1,170 @@
+namespace strata.cli
+
+const EVENTS: str = "0,1,100,3870\n16,1,110,3850\n31,1\n31,1,120,3840\n31,2,120,121\n63,0\n"
+
+priv fn strata_in(line: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } {
+    std.sys.Stdio.Capture.clear_stdout()
+    std.sys.Stdio.Capture.clear_stderr()
+    let command = cli.parse_versioned<Command>("strata", VERSION, words(line)) catch { usage => return cli.report(usage) }
+    run(command) catch {
+        fault => {
+            std.sys.Stdio.eprintln("$fault")
+            return fault.status()
+        },
+    }
+    0
+}
+
+priv fn output_of(line: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+    let status = strata_in(line)
+    if status == 0 { return std.sys.Stdio.Capture.stdout_text()? }
+    "$status ${std.sys.Stdio.Capture.stderr_text()?}"
+}
+
+test "a torn reading is skipped and its serial is used again" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert output_of("new ring.img")? == "ring.img: 4 sectors of 4 slots, all erased\n"
+        assert output_of("append ring.img 3 100 3870")? == "serial 0 committed at byte 0\n"
+        assert output_of("append ring.img 3 110 3850 --cut 15")? == "5 power cut after 15 bytes\n"
+        assert output_of("append ring.img 3 120 3840")? == "serial 1 committed at byte 32\n"
+        assert output_of("list ring.img --csv")? == "serial,sensor,tick,value\n0,3,100,3870\n1,3,120,3840\n"
+        assert output_of("list ring.img")? == "serial  sensor  tick  value\n     0       3   100   3870\n     1       3   120   3840\n"
+        assert output_of("map ring.img")?.contains("   0  #0  torn   #1    .\n")
+    }
+}
+
+test "a plan names what an erase gives up" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let _ = strata_in("new ring.img")
+        for tick in 0..16 { let _ = strata_in("append ring.img 1 $tick 1") }
+        assert output_of("plan ring.img")? ==
+            "serial 16 goes to byte 0 and moves 80 bytes\nerasing sector 0 gives up serials 0, 1, 2, 3\n"
+    }
+}
+
+test "larger parts work the same" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert strata_in("new big.img --sectors 1") == 2
+        assert output_of("new big.img --sectors 3")? == "big.img: 3 sectors of 256 slots, all erased\n"
+        assert output_of("append big.img 1 2 3")? == "serial 0 committed at byte 0\n"
+        assert std.sys.Fs.read("big.img")?.len() == 12288
+        assert output_of("map big.img")? == "byte  +0  +16  +32  +48  +64  +80  +96  +112\n   0  #0    .    .    .    .    .    .     .\n"
+    }
+}
+
+test "a logger run says where every sample went" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("events.csv", EVENTS)?
+        std.sys.write_text("bad.csv", "3,0\n2,1")?
+        let _ = strata_in("new ring.img")
+        let report = output_of("replay ring.img events.csv")?
+        assert report.starts_with("arrived    4\ncommitted  3\nwaiting    0\ndropped    0 by a full queue\nlost       1 in 1 power cuts\n")
+        assert output_of("replay ring.img bad.csv")? == "3 bad.csv, line 2: time moves backwards\n"
+        let _ = strata_in("new worn.img")
+        assert output_of("simulate worn.img --cut-every 181 --endurance 2")?.ends_with(
+            "stalled    the sector at byte 0 has used up its erase cycles\n",
+        )
+        assert strata_in("simulate worn.img --every 0") == 2
+    }
+}
+
+test "a recorded write is checked against the ring it started from" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let _ = strata_in("new ring.img")
+        assert output_of("trace ring.img 7 65535 4012 --cut 15 -o cut.bin")?.ends_with("samples, power cut\n")
+        assert output_of("verify ring.img cut.bin -o after.img")?.ends_with("samples are valid, 15 bytes programmed, 0 erased\n")
+        assert output_of("map after.img")?.contains("   0  torn")
+        assert output_of("verify after.img cut.bin")?.starts_with("3 cut.bin: sample ")
+        assert strata_in("trace ring.img 7 1 1 --vcd -o write.vcd") == 0
+        assert std.sys.Fs.read_text("write.vcd")?.starts_with("$$timescale 1 ns $$end\n")
+    }
+}
+
+test "files survive a cut replacement and a compaction" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("run", EVENTS)?
+        for line in ["init", "mkdir /inbox", "put run /inbox/run", "mv /inbox /archive"] {
+            assert strata_in("fs v.img $line") == 0
+        }
+        assert output_of("fs v.img --cut 511 write /archive/run new")? == "5 power cut after 511 bytes\n"
+        assert output_of("fs v.img check")? == "bank 0: 3 live frames, 121 free, 3 to reclaim\n"
+        assert output_of("fs v.img cat /archive/run")? == EVENTS
+        assert output_of("fs v.img history 0")?.ends_with("4  inode 1 becomes archive in 0\n5  inode 2, part 0\n6  torn\n")
+        assert strata_in("fs v.img compact") == 0
+        assert output_of("fs v.img ls /archive")? == "bytes  name\n   64  run\n"
+        assert output_of("fs v.img ls")? == "bytes  name\n    0  archive/\n"
+        assert output_of("fs v.img audit")? ==
+            "mounting uses bank 1\nbank 0, generation 1: sound, 3 live frames, 121 free, 1 torn, 1 orphaned\nbank 1, generation 2: sound, 3 live frames, 124 free, 0 torn, 0 orphaned\n"
+        assert output_of("list v.img")? == "2 v.img is a volume, not a ring; use strata fs v.img\n"
+    }
+}
+
+test "an earlier checkpoint can be read, compared and saved" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        for line in ["init", "write /sample first", "write /sample second"] { let _ = strata_in("fs lab.img $line") }
+        assert output_of("fs lab.img compare 0@2 0")? == "~ /sample\n"
+        assert output_of("fs lab.img extract 0@2 /sample")? == "first"
+        assert output_of("fs lab.img tree 0@2")? == "inode  bytes  path\n    1      5  /sample\n"
+        assert output_of("fs lab.img rescue 0@2 past.img")? == "past.img: bank 0 up to slot 2\n"
+        assert strata_in("fs lab.img rescue 0@2 past.img") == 4
+        assert output_of("fs past.img cat sample")? == "first"
+        assert strata_in("fs lab.img tree 0@3") == 3 && strata_in("fs lab.img tree 2") == 2
+        let bytes = std.sys.Fs.read("lab.img")?
+        bytes[4 * 256 + 10] = 0
+        std.sys.Fs.write("lab.img", bytes)?
+        assert strata_in("fs lab.img cat /sample") == 3
+        assert output_of("fs lab.img extract 0 /sample")? == "first"
+        assert std.sys.Stdio.Capture.stderr_text()? == "strata: bank 0 is read up to slot 4: damaged committed frame\n"
+    }
+}
+
+test "an archive joins the captures of a ring that has moved on" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let _ = strata_in("new ring.img")
+        let _ = strata_in("fs v.img init")
+        for tick in 0..16 { let _ = strata_in("append ring.img ${tick % 4} ${tick * 10} ${3900 - tick}") }
+        assert strata_in("fs v.img ingest /log ring.img") == 0
+        let _ = strata_in("append ring.img 2 160 3870")
+        assert strata_in("fs v.img ingest /log ring.img") == 0
+        assert output_of("fs v.img samples /log --since 14 --csv")? == "serial,sensor,tick,value\n15,3,150,3885\n16,2,160,3870\n"
+        assert output_of("fs v.img stats /log --csv")?.ends_with("\n2,5,3870,3898,3887,0,0,0\n3,4,3885,3897,3891,0,0,0\n")
+        assert output_of("fs v.img windows /log 80 --csv")?.contains("\n2,0,0,2,3894,3898,3896\n2,0,80,3,3870,3890,3882\n")
+        assert strata_in("fs v.img retain /log 2") == 0
+        assert output_of("fs v.img samples /log --sensor 3 --csv")? == "serial,sensor,tick,value\n15,3,150,3885\n"
+        assert strata_in("fs v.img ring /log short.img") == 0
+        assert output_of("list short.img --csv")? == "serial,sensor,tick,value\n15,3,150,3885\n16,2,160,3870\n"
+        assert strata_in("fs v.img samples /log --since 3") == 3
+    }
+}
+
+priv fn session(script: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+    std.sys.Stdio.Capture.feed_text(script)
+    output_of("fs v.img shell")?
+}
+
+test "a session is saved at commit or not at all" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let _ = strata_in("fs v.img init")
+        assert session("mkdir a\n")? == "2 the session ended without commit, nothing was saved\n"
+        assert output_of("fs v.img ls")? == "bytes  name\n"
+        assert session("mkdir a\nabort\n")? == "2 session aborted, nothing was saved\n"
+        assert session("mkdir a\ncd a\nrm .\ncommit\n")? == "2 this is the working directory\n"
+        assert output_of("fs v.img ls")? == "bytes  name\n"
+        assert session("mkdir log\ncd log\nwrite boot boot completed\nmv /log /old\npwd\nls ..\ncommit\n")? ==
+            "/old\nbytes  name\n    0  old/\n"
+        assert output_of("fs v.img cat old/../old/boot")? == "boot completed"
+    }
+}
+
+test "every command explains itself and refuses what it cannot use" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        for name in ["", "new", "append", "list", "map", "plan", "replay", "simulate", "trace", "verify", "fs"] {
+            assert output_of("$name --help")?.contains("Usage: strata")
+        }
+        assert strata_in("append ring.img 256 1 1") == 2
+        assert strata_in("nothing") == 2
+        assert output_of("list missing.img")? == "4 missing.img: No such file or directory\n"
+        std.sys.write_text("short.img", "abc")?
+        assert strata_in("list short.img") == 3 && strata_in("fs short.img check") == 3
+    }
+}

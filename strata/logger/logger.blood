@@ -1,0 +1,89 @@
+namespace strata
+
+pub const QUEUE_DEPTH: u64 = 8
+
+@derive(Copy, Eq, std.Show)
+pub struct Tally {
+    pub arrivals: u64 = 0
+    pub committed: u64 = 0
+    pub dropped: u64 = 0
+    pub lost: u64 = 0
+    pub busy: u64 = 0
+    pub peak: u64 = 0
+    pub outages: u64 = 0
+}
+
+pub struct Logger {
+    pub chip: Chip
+    pub ring: Ring
+    pub now: u64 = 0
+    pub tally: Tally = Tally {}
+    pub stalled: Option<FlashError> = .None
+    priv queue: std.VecDeque<Reading>
+    priv write: Option<Write> = .None
+}
+
+pub fn Logger.boot(move chip: Chip) -> Logger fails { RingError } {
+    let ring = Ring.open(mut chip)?
+    Logger { chip, ring, queue: std.VecDeque.with_capacity(QUEUE_DEPTH) }
+}
+
+pub fn Logger.pending(logger: Logger) -> u64 { logger.queue.len() + if logger.write.is_some() { 1 } else { 0 } }
+
+pub fn Logger.sample(mut logger: Logger, reading: Reading) {
+    logger.tally.arrivals += 1
+    if logger.queue.len() == QUEUE_DEPTH {
+        logger.tally.dropped += 1
+        return
+    }
+    logger.queue.push_back(reading)
+    logger.tally.peak = std.num.max(logger.tally.peak, logger.queue.len())
+}
+
+pub fn Logger.power_cut(mut logger: Logger) {
+    logger.tally.outages += 1
+    logger.tally.lost += logger.pending()
+    logger.chip.lose_power()
+    logger.queue.clear()
+    logger.write = .None
+    logger.stalled = .None
+}
+
+priv fn Logger.move_byte(mut logger: Logger) -> bool fails { FlashError } {
+    if logger.write.is_none() {
+        let .Some(reading) = logger.queue.front() else { return false }
+        logger.write = .Some(logger.ring.start(mut logger.chip, reading)?)
+        let _ = logger.queue.pop_front()
+    }
+    let .Some(write) = logger.write else { return false }
+    let committed = logger.ring.poll(mut logger.chip, mut write)?
+    logger.write = if committed { .None } else { .Some(write) }
+    if committed { logger.tally.committed += 1 }
+    true
+}
+
+pub fn Logger.run_until(mut logger: Logger, at: u64) {
+    while logger.now < at && logger.stalled.is_none() {
+        let worked = logger.move_byte() catch {
+            cause => {
+                logger.stalled = .Some(cause)
+                false
+            },
+        }
+        if !worked { break }
+        logger.now += 1
+        logger.tally.busy += 1
+    }
+    logger.now = std.num.max(logger.now, at)
+}
+
+pub fn Logger.run(mut logger: Logger, moments: [Moment]) {
+    for moment in moments {
+        logger.run_until(moment.at)
+        match moment.event {
+            .Sample(reading) => logger.sample(reading),
+            .PowerCut => logger.power_cut(),
+            .Wait => {},
+        }
+    }
+}

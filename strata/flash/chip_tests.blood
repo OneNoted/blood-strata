@@ -1,0 +1,62 @@
+namespace strata
+
+test "reject the whole program if one byte needs an erase" {
+    let chip = Chip.new(TINY)
+    program(mut chip, 62, [255, 0])?
+    assert (try program(mut chip, 62, [0, 1])).err() is .Some(.Refused(63))
+    assert chip.bytes[62] == 255 && chip.bytes[63] == 0
+}
+
+test "programs stay inside a page and erases inside a sector" {
+    let chip = Chip.new(TINY)
+    assert (try program(mut chip, 15, [0, 0])).err() is .Some(.Refused(15))
+    assert (try program(mut chip, 256, [0])).err() is .Some(.Refused(256))
+    program(mut chip, 63, [0])?
+    program(mut chip, 64, [0])?
+    assert (try erase(mut chip, 63)).err() is .Some(.Refused(63))
+    erase(mut chip, 64)?
+    assert chip.bytes[63] == 0 && chip.bytes[64] == 255
+}
+
+test "one poll moves one byte and a new command waits" {
+    let chip = Chip.new(TINY)
+    chip.start_program(1, [1, 2])?
+    assert chip.bytes[1] == 255
+    assert (try chip.start_erase(0)).err() is .Some(.Refused(0))
+    assert (try blank(mut chip, 0, 16)).err() is .Some(.Refused(0))
+    assert chip.busy()?
+    assert chip.bytes[1] == 1 && chip.bytes[2] == 255
+    chip.lose_power()
+    assert !chip.busy()?
+    assert chip.bytes[2] == 255
+}
+
+test "the power budget spans commands and stops an erase half way" {
+    let chip = Chip.new(TINY)
+    chip.power = .Some(3)
+    program(mut chip, 0, [0, 0])?
+    assert (try erase(mut chip, 0)).err() is .Some(.PowerCut)
+    assert chip.bytes[0] == 255 && chip.bytes[1] == 0
+    assert chip.wear[0] == 1
+    assert (try program(mut chip, 16, [0])).err() is .Some(.PowerCut)
+    assert chip.programmed == 2 && chip.erased == 1
+}
+
+test "worn sectors refuse an erase and stay readable" {
+    let chip = Chip.new(TINY)
+    chip.endurance = 1
+    erase(mut chip, 128)?
+    assert (try erase(mut chip, 128)).err() is .Some(.WornOut(128))
+    erase(mut chip, 64)?
+    assert chip.wear[2] == 1 && chip.wear[1] == 1
+}
+
+test "locked sectors refuse both commands without wear" {
+    let chip = Chip.new(TINY)
+    chip.locked[3] = true
+    assert (try erase(mut chip, 192)).err() is .Some(.Refused(192))
+    assert (try program(mut chip, 255, [0])).err() is .Some(.Refused(255))
+    assert chip.wear[3] == 0
+    program(mut chip, 191, [0])?
+    assert chip.bytes[191] == 0
+}

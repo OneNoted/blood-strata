@@ -1,0 +1,31 @@
+namespace strata
+
+test "a transaction ends on a byte boundary and data settles before the clock rises" {
+    let wire = Wire.new(Chip.new(TINY))
+    wire.drive(0)?
+    wire.drive(CLOCK)?
+    wire.drive(0)?
+    assert (try wire.drive(DESELECT)).is_err()
+    wire.reset()
+    wire.drive(0)?
+    assert (try wire.drive(CLOCK | TO_FLASH)).is_err()
+    wire.reset()
+    assert (try wire.drive(CLOCK)).is_err()
+}
+
+test "only rising edges are sampled" {
+    let wire = Wire.new(Chip.new(TINY))
+    wire.drive(0)?
+    for bit in 0..8u8 {
+        let data = if Opcode.EnableWrites.byte() << bit & 0x80 != 0 { TO_FLASH } else { 0 }
+        wire.drive(data)?
+        wire.drive(data | CLOCK)?
+        wire.drive(data | CLOCK)?
+    }
+    wire.drive(0)?
+    assert !wire.device.writes_enabled
+    wire.drive(DESELECT)?
+    assert wire.device.writes_enabled
+    wire.reset()
+    assert !wire.device.writes_enabled && wire.levels() == DESELECT | FROM_FLASH
+}

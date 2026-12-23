@@ -1,0 +1,48 @@
+namespace strata.cli
+
+pub struct Table {
+    pub columns: Vec<str>
+    pub rows: Vec<Vec<str>> = []
+    pub ends_in_text: bool = false
+}
+
+pub fn Table.csv(table: Table) -> str {
+    let lines = [std.text.join(row, ",") for row in table.rows]
+    if lines.is_empty() { return std.text.join(table.columns, ",") }
+    "${std.text.join(table.columns, ",")}\n${std.text.join(lines, "\n")}"
+}
+
+pub fn Table.text(table: Table) -> str {
+    let widths = [column.len() for column in table.columns]
+    for row in table.rows {
+        for i in 0..row.len() { widths[i] = std.num.max(widths[i], row[i].len()) }
+    }
+    let out = ""
+    table.push_row(mut out, table.columns, widths)
+    for row in table.rows {
+        out.push("\n")
+        table.push_row(mut out, row, widths)
+    }
+    out
+}
+
+priv fn Table.push_row(table: Table, mut out: str, cells: [str], widths: [u64]) {
+    for i in 0..cells.len() {
+        if i > 0 { out.push("  ") }
+        if table.ends_in_text && i + 1 == cells.len() { out.push(cells[i]) }
+        else { out.push_pad_start(cells[i], widths[i], std.text.Char(' ')) }
+    }
+}
+
+pub fn Table.show(table: Table, csv: bool) needs { std.sys.Stdio } fails { Fault } {
+    say(if csv { table.csv() } else { table.text() })?
+}
+
+pub fn records_table(records: [strata.Record]) -> Table {
+    let rows: Vec<Vec<str>> = []
+    for record in records {
+        let reading = record.reading
+        rows.push(["${record.serial.to_u64()}", "${reading.sensor}", "${reading.tick}", "${reading.value}"])
+    }
+    Table { columns: ["serial", "sensor", "tick", "value"], rows }
+}

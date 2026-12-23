@@ -1,0 +1,82 @@
+namespace strata
+
+const BACKWARDS: u64 = 0x8000
+
+@derive(Copy, Eq, std.Show)
+pub struct Spread {
+    pub count: u64 = 0
+    pub low: u16 = std.u16.MAX
+    pub high: u16 = 0
+    priv total: u64 = 0
+}
+
+pub fn Spread.add(mut spread: Spread, value: u16) {
+    spread.count += 1
+    spread.low = std.num.min(spread.low, value)
+    spread.high = std.num.max(spread.high, value)
+    spread.total += value.to_u64()
+}
+
+pub fn Spread.mean(spread: Spread) -> u64 requires spread.count > 0 { spread.total / spread.count }
+
+@derive(Copy, Eq, std.Show)
+pub struct Summary {
+    pub sensor: u8
+    pub values: Spread = Spread {}
+    pub wraps: u64 = 0
+    pub repeats: u64 = 0
+    pub regressions: u64 = 0
+}
+
+@derive(Copy, Eq, std.Show)
+pub struct Window {
+    pub sensor: u8
+    pub epoch: u64
+    pub offset: u64
+    pub values: Spread = Spread {}
+}
+
+priv fn elapsed(from: u16, to: u16) -> u64 { to.wrapping_sub(from).to_u64() }
+
+pub fn Archive.summary(archive: Archive, sensor: u8) -> Summary {
+    let summary = Summary { sensor }
+    let last: Option<u16> = .None
+    for record in archive.records {
+        let reading = record.reading
+        if reading.sensor != sensor { continue }
+        if last is .Some(before) {
+            let passed = elapsed(before, reading.tick)
+            if passed == 0 { summary.repeats += 1 }
+            else if passed >= BACKWARDS { summary.regressions += 1 }
+            else if reading.tick < before { summary.wraps += 1 }
+        }
+        summary.values.add(reading.value)
+        last = .Some(reading.tick)
+    }
+    summary
+}
+
+pub fn Archive.windows(archive: Archive, sensor: u8, width: u64) -> Vec<Window> requires width > 0 {
+    let windows: Vec<Window> = []
+    let window = Window { sensor, epoch: 0, offset: 0 }
+    let since_start: u64 = 0
+    let last: Option<u16> = .None
+    for record in archive.records {
+        let reading = record.reading
+        if reading.sensor != sensor { continue }
+        if last is .Some(before) {
+            let passed = elapsed(before, reading.tick)
+            let restarted = passed >= BACKWARDS
+            since_start = if restarted { 0 } else { since_start + passed }
+            let offset = since_start - since_start % width
+            if restarted || offset != window.offset {
+                windows.push(window)
+                window = Window { sensor, epoch: window.epoch + if restarted { 1 } else { 0 }, offset }
+            }
+        }
+        window.values.add(reading.value)
+        last = .Some(reading.tick)
+    }
+    if window.values.count > 0 { windows.push(window) }
+    windows
+}

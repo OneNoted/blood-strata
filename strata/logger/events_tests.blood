@@ -1,0 +1,34 @@
+namespace strata
+
+test "a trace holds samples, power cuts and waits" {
+    assert parse_events("23,255,10,65535\r\n24,1\n40,0")? == [
+        Moment { at: 23, event: .Sample(Reading { sensor: 255, tick: 10, value: 65535 }) },
+        Moment { at: 24, event: .PowerCut },
+        Moment { at: 40, event: .Wait },
+    ]
+    assert parse_events("")?.is_empty()
+}
+
+test "a bad line is named" {
+    for bad in ["1,0\n2,256,1,1", "1,0\n1,1,2", "1,0\n3,4,0,1,", "1,0\n1,2", "1,0\n", "1,0\n1, 0", "1,0\n1,0\n\n"] {
+        let line = if bad.ends_with("\n\n") { 3 } else { 2u64 }
+        if bad != "1,0\n" { assert (try parse_events(bad)).err() is .Some(.Malformed(at)) && at == line }
+    }
+    assert (try parse_events("3,0\n2,1")).err() is .Some(.Backwards(2))
+}
+
+test "events at the same time happen in the order they are written" {
+    let logger = Logger.boot(Chip.new(TINY))?
+    logger.run(parse_events("5,1,1,42\n5,1\n5,1,2,42\n20,0")?)
+    assert logger.tally.lost == 1 && logger.tally.committed == 0 && logger.pending() == 1
+    logger.run_until(21)
+    assert logger.tally.committed == 1
+    assert ticks_of(mut logger.chip)? == [2]
+}
+
+test "a cut before the commit costs one sample and one slot" {
+    let logger = Logger.boot(Chip.new(TINY))?
+    logger.run(parse_events("0,2,10,75\n15,1\n15,2,11,77\n31,0\n")?)
+    assert logger.tally.arrivals == 2 && logger.tally.lost == 1 && logger.tally.committed == 1
+    assert logger.ring.head is .Some(Head { at: 16, .. })
+}

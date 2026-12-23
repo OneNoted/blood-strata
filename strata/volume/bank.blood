@@ -1,0 +1,78 @@
+namespace strata
+
+pub const VOLUME: Geometry = Geometry { page: 256, sector: 4096, sectors: 16 }
+
+pub const MOST_FRAMES: u64 = 256
+const RETIRED: u8 = 0
+
+@derive(Copy, Eq, std.Show)
+pub struct Bank {
+    pub index: u64
+    pub generation: Serial
+}
+
+@derive(Copy, Eq, std.Show)
+pub enum Header {
+    Blank
+    Torn
+    Suspect
+    Sealed { bank: Bank, frames: u64 }
+}
+
+pub fn bank_size(part: Geometry) -> u64 { part.size() / 2 }
+
+pub fn frames_per_bank(part: Geometry) -> u64 { bank_size(part) / FRAME }
+
+pub fn Bank.at(bank: Bank, part: Geometry, slot: u64) -> u64 { bank.index * bank_size(part) + slot * FRAME }
+
+pub fn Bank.successor(bank: Bank) -> Bank { Bank { index: 1 - bank.index, generation: bank.generation.next() } }
+
+pub fn Header.read<F: Nor>(mut flash: F, index: u64) -> Header fails { FlashError } {
+    let bytes: [u8; 256] = [0; 256]
+    let part = flash.geometry()
+    flash.read(index * bank_size(part), mut bytes)?
+    match FrameState.read(bytes) {
+        .Erased => .Blank,
+        .Torn => .Torn,
+        .Sound(frame) => match frame.entry {
+            .Seal { bank, frames } if frame.slot == 0 && frame.inode == ROOT && bank == index && frames < frames_per_bank(part) =>
+                .Sealed { bank: Bank { index, generation: frame.generation }, frames },
+            _ => .Suspect,
+        },
+        .Damaged => if bytes[0] == RETIRED || bytes[0] == 0xff { .Torn } else { .Suspect },
+    }
+}
+
+priv fn write_frame<F: Nor>(mut flash: F, bank: Bank, slot: u64, inode: Inode, move entry: Entry) fails { FlashError } {
+    let at = bank.at(flash.geometry(), slot)
+    if !blank(mut flash, at, FRAME)? { fail .Refused(at) }
+    let bytes = Frame { slot, generation: bank.generation, inode, entry }.encode()
+    program(mut flash, at, bytes[..SEALED_AT])?
+    program(mut flash, at + SEALED_AT, bytes[SEALED_AT..])?
+}
+
+priv fn seal<F: Nor>(mut flash: F, bank: Bank, frames: u64) fails { FlashError } {
+    write_frame(mut flash, bank, 0, ROOT, .Seal { bank: bank.index, frames })?
+}
+
+priv fn erase_bank<F: Nor>(mut flash: F, bank: Bank) fails { FlashError } {
+    let part = flash.geometry()
+    let header = bank.at(part, 0)
+    if !blank(mut flash, header, FRAME)? { program(mut flash, header, [RETIRED])? }
+    for i in 0..part.sectors / 2 {
+        let sector = header + i * part.sector
+        if !blank(mut flash, sector, part.sector)? { erase(mut flash, sector)? }
+    }
+}
+
+priv fn write_entry<F: Nor>(mut flash: F, bank: Bank, first: u64, inode: Inode, move change: Change, data: [u8]) fails { FlashError } {
+    let parts = change.chunks()
+    for part in 0..parts {
+        let bytes: [u8; 120] = [0; 120]
+        let from = part * CHUNK_BYTES
+        let content = data[from..std.num.min(from + CHUNK_BYTES, data.len())]
+        let _ = std.slice.copy_from(mut bytes[..content.len()], content)
+        write_frame(mut flash, bank, first + part, inode, .Chunk { part, bytes })?
+    }
+    write_frame(mut flash, bank, first + parts, inode, .Change(change))?
+}

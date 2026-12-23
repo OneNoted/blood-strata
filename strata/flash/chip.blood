@@ -1,0 +1,97 @@
+namespace strata
+
+@derive(Copy)
+priv enum Job {
+    Idle
+    Program { at: u64, end: u64 }
+    Erase { at: u64, end: u64 }
+}
+
+pub struct Chip {
+    pub part: Geometry
+    pub bytes: Vec<u8>
+    pub locked: Vec<bool>
+    pub wear: Vec<u64>
+    pub endurance: u64 = 10_000
+    pub power: Option<u64> = .None
+    pub programmed: u64 = 0
+    pub erased: u64 = 0
+    priv page: Vec<u8>
+    priv job: Job = .Idle
+}
+
+pub fn Chip.new(part: Geometry) -> Chip { Chip.holding(part, [0xff for _ in 0..part.size()]) }
+
+pub fn Chip.holding(part: Geometry, move bytes: Vec<u8>) -> Chip requires bytes.len() == part.size() {
+    Chip {
+        part, bytes,
+        locked: [false for _ in 0..part.sectors],
+        wear: [0 for _ in 0..part.sectors],
+        page: [0xff for _ in 0..part.page],
+    }
+}
+
+pub fn Chip.is_busy(chip: Chip) -> bool { !(chip.job is .Idle) }
+
+pub fn Chip.lose_power(mut chip: Chip) { chip.job = .Idle }
+
+pub fn Chip.move_byte(mut chip: Chip) fails { FlashError } {
+    if !chip.is_busy() { return }
+    if chip.power is .Some(left) {
+        if left == 0 {
+            chip.lose_power()
+            fail .PowerCut
+        }
+        chip.power = .Some(left - 1)
+    }
+    match chip.job {
+        .Idle => {},
+        .Program { at, end } => {
+            chip.bytes[at] = chip.page[at % chip.part.page]
+            chip.programmed += 1
+            chip.job = if at + 1 == end { .Idle } else { .Program { at: at + 1, end } }
+        },
+        .Erase { at, end } => {
+            chip.bytes[at] = 0xff
+            chip.erased += 1
+            chip.job = if at + 1 == end { .Idle } else { .Erase { at: at + 1, end } }
+        },
+    }
+}
+
+impl Nor for Chip {
+    fn geometry(chip: Chip) -> Geometry { chip.part }
+
+    fn read(mut chip: Chip, at: u64, mut into: [u8]) fails { FlashError } {
+        if chip.is_busy() || at > chip.bytes.len() || into.len() > chip.bytes.len() - at { fail .Refused(at) }
+        let _ = into.copy_from(chip.bytes[at..at + into.len()])
+    }
+
+    fn start_program(mut chip: Chip, at: u64, data: [u8]) fails { FlashError } {
+        let part = chip.part
+        if chip.is_busy() || data.len() == 0 || at >= part.size() || data.len() > part.page - at % part.page {
+            fail .Refused(at)
+        }
+        if chip.locked[at / part.sector] { fail .Refused(at) }
+        for i in 0..data.len() {
+            if chip.bytes[at + i] & data[i] != data[i] { fail .Refused(at + i) }
+        }
+        for i in 0..data.len() { chip.page[(at + i) % part.page] = data[i] }
+        chip.job = .Program { at, end: at + data.len() }
+    }
+
+    fn start_erase(mut chip: Chip, sector: u64) fails { FlashError } {
+        let part = chip.part
+        if chip.is_busy() || sector >= part.size() || sector % part.sector != 0 { fail .Refused(sector) }
+        let index = sector / part.sector
+        if chip.locked[index] { fail .Refused(sector) }
+        if chip.wear[index] >= chip.endurance { fail .WornOut(sector) }
+        chip.wear[index] += 1
+        chip.job = .Erase { at: sector, end: sector + part.sector }
+    }
+
+    fn busy(mut chip: Chip) -> bool fails { FlashError } {
+        chip.move_byte()?
+        chip.is_busy()
+    }
+}

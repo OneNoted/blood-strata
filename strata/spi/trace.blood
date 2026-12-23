@@ -1,0 +1,63 @@
+namespace strata
+
+@derive(Copy, Eq)
+pub enum TraceError {
+    Empty
+    Impossible { sample: u64 }
+    Unfinished
+}
+
+impl std.Show for TraceError {
+    fn show(error: TraceError, mut out: str) {
+        match error {
+            .Empty => out.push("the trace is empty"),
+            .Impossible(sample) => out.push("sample $sample cannot follow from the ones before it"),
+            .Unfinished => out.push("the trace ends in the middle of an operation"),
+        }
+    }
+}
+
+priv fn Wire.follow(mut wire: Wire, sample: u8) -> bool {
+    if sample & RESET != 0 {
+        wire.reset()
+        return sample == wire.levels() | RESET
+    }
+    if sample & PROGRESS != 0 {
+        return wire.is_idle() && wire.device.chip.is_busy() && (try wire.device.chip.move_byte()).is_ok() &&
+            sample == wire.levels() | PROGRESS
+    }
+    (try wire.drive(sample & ~FROM_FLASH)).is_ok() && sample == wire.levels()
+}
+
+pub fn replay_trace(move chip: Chip, samples: [u8]) -> Chip fails { TraceError } {
+    if samples.len() == 0 { fail .Empty }
+    let wire = Wire.new(move chip)
+    if samples[0] != wire.levels() { fail .Impossible(1) }
+    for i in 1..samples.len() {
+        if !wire.follow(samples[i]) { fail .Impossible(i + 1) }
+    }
+    if !wire.is_idle() || wire.device.chip.is_busy() { fail .Unfinished }
+    wire.device.chip
+}
+
+const SIGNALS: [str; 6] = ["cs_n", "sclk", "mosi", "miso", "progress", "reset"]
+const NANOSECONDS: u64 = 5
+
+pub fn waveform(samples: [u8]) -> str {
+    let out = "$$timescale 1 ns $$end\n$$scope module strata $$end\n"
+    for i in 0..SIGNALS.len() { out.push("$$var wire 1 ${signal_id(i)} ${SIGNALS[i]} $$end\n") }
+    out.push("$$upscope $$end\n$$enddefinitions $$end\n")
+    for i in 0..samples.len() {
+        let changed = if i == 0 { 0xff } else { samples[i] ^ samples[i - 1] }
+        if changed == 0 { continue }
+        out.push("#${i * NANOSECONDS}\n")
+        for bit in 0..SIGNALS.len() {
+            let mask = 1u8 << bit.to_u8()
+            if changed & mask != 0 { out.push("${if samples[i] & mask != 0 { 1u64 } else { 0 }}${signal_id(bit)}\n") }
+        }
+    }
+    out.push("#${samples.len() * NANOSECONDS}\n")
+    out
+}
+
+priv fn signal_id(index: u64) -> str { std.text.from_scalar('a' + index.to_u32()) }

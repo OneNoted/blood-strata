@@ -1,0 +1,117 @@
+namespace strata
+
+@derive(Copy, Eq)
+pub enum Opcode { Program, Read, DisableWrites, ReadStatus, EnableWrites, EraseSector }
+
+pub fn Opcode.byte(op: Opcode) -> u8 {
+    match op {
+        .Program => 0x02,
+        .Read => 0x03,
+        .DisableWrites => 0x04,
+        .ReadStatus => 0x05,
+        .EnableWrites => 0x06,
+        .EraseSector => 0x20,
+    }
+}
+
+pub fn Opcode.of(byte: u8) -> Option<Opcode> {
+    for op in [Opcode.Program, .Read, .DisableWrites, .ReadStatus, .EnableWrites, .EraseSector] {
+        if op.byte() == byte { return .Some(op) }
+    }
+    .None
+}
+
+pub const BUSY: u8 = 1
+pub const WRITES_ENABLED: u8 = 2
+
+@derive(Copy)
+priv enum Exchange {
+    Idle
+    Opcode
+    Address { op: Opcode, missing: u64, at: u64 }
+    Complete { op: Opcode, at: u64 }
+    Status { answered: bool }
+    Reading { at: u64, answered: bool }
+    Payload { at: u64 }
+}
+
+pub struct Peripheral {
+    pub chip: Chip
+    pub writes_enabled: bool = false
+    priv exchange: Exchange = .Idle
+    priv payload: Vec<u8> = []
+}
+
+pub fn Peripheral.status(device: Peripheral) -> u8 {
+    if device.chip.is_busy() { BUSY } else if device.writes_enabled { WRITES_ENABLED } else { 0 }
+}
+
+pub fn Peripheral.select(mut device: Peripheral) { device.exchange = .Opcode }
+
+pub fn Peripheral.answer(device: Peripheral) -> u8 {
+    match device.exchange {
+        .Status(_) => device.status(),
+        .Reading { at, .. } if at < device.chip.part.size() => device.chip.bytes[at],
+        _ => 0xff,
+    }
+}
+
+pub fn Peripheral.receive(mut device: Peripheral, byte: u8) fails { FlashError } {
+    device.exchange = match device.exchange {
+        .Opcode => {
+            let .Some(op) = Opcode.of(byte) else { fail .Protocol }
+            if device.chip.is_busy() && op != .ReadStatus { fail .Protocol }
+            match op {
+                .ReadStatus => .Status(false),
+                .EnableWrites | .DisableWrites => .Complete { op, at: 0 },
+                _ => .Address { op, missing: 3, at: 0 },
+            }
+        },
+        .Address { op, missing, at } => {
+            let next = at * 256 + byte.to_u64()
+            if missing > 1 { .Address { op, missing: missing - 1, at: next } }
+            else if next >= device.chip.part.size() { fail .Protocol }
+            else {
+                device.payload.clear()
+                match op {
+                    .Read => .Reading { at: next, answered: false },
+                    .Program => .Payload(next),
+                    _ => .Complete { op, at: next },
+                }
+            }
+        },
+        .Status(_) => .Status(true),
+        .Reading { at, .. } if at < device.chip.part.size() => .Reading { at: at + 1, answered: true },
+        .Payload(at) if device.payload.len() < device.chip.part.page => {
+            device.payload.push(byte)
+            .Payload(at)
+        },
+        _ => fail .Protocol,
+    }
+}
+
+pub fn Peripheral.deselect(mut device: Peripheral) fails { FlashError } {
+    let exchange = device.exchange
+    device.exchange = .Idle
+    match exchange {
+        .Status(answered) if answered => {},
+        .Reading { answered, .. } if answered => {},
+        .Complete { op, .. } if op == .EnableWrites => { device.writes_enabled = true },
+        .Complete { op, .. } if op == .DisableWrites => { device.writes_enabled = false },
+        .Complete { at, .. } if device.writes_enabled => {
+            device.chip.start_erase(at)?
+            device.writes_enabled = false
+        },
+        .Payload(at) if device.writes_enabled && device.payload.len() > 0 => {
+            device.chip.start_program(at, device.payload)?
+            device.writes_enabled = false
+        },
+        _ => fail .Protocol,
+    }
+}
+
+pub fn Peripheral.reset(mut device: Peripheral) {
+    device.chip.lose_power()
+    device.writes_enabled = false
+    device.exchange = .Idle
+}

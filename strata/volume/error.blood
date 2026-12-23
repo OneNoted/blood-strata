@@ -1,0 +1,69 @@
+namespace strata
+
+@derive(Copy, Eq)
+pub enum Damage {
+    Header
+    Conflict
+    Snapshot
+    Hole
+    Frame
+    Namespace
+    Extent
+}
+
+impl std.Show for Damage {
+    fn show(damage: Damage, mut out: str) {
+        out.push(match damage {
+            .Header => "missing or invalid bank header",
+            .Conflict => "conflicting bank generations",
+            .Snapshot => "incomplete snapshot",
+            .Hole => "erased gap before later frames",
+            .Frame => "damaged committed frame",
+            .Namespace => "invalid namespace operation",
+            .Extent => "missing or inconsistent file extent",
+        })
+    }
+}
+
+@derive(Copy, Eq)
+pub enum VolumeError {
+    Flash(FlashError)
+    Unreadable { bank: u64, slot: u64, damage: Damage }
+    Unfit
+    NoCheckpoint { bank: u64, slot: u64 }
+    BadPath
+    Missing
+    NoParent
+    NotDirectory
+    IsDirectory
+    Exists
+    Root
+    NotEmpty
+    Cycle
+    NoInode
+    TooLarge
+    NoSpace
+}
+
+impl std.Show for VolumeError {
+    fn show(error: VolumeError, mut out: str) {
+        match error {
+            .Flash(cause) => out.push("$cause"),
+            .Unreadable { bank, slot, damage } => out.push("bank $bank stops at slot $slot: $damage"),
+            .Unfit => out.push("a volume needs pages of $FRAME bytes, an even number of sectors and at most $MOST_FRAMES frames in each half"),
+            .NoCheckpoint { bank, slot } => out.push("bank $bank has no committed change at slot $slot"),
+            .BadPath => out.push("not an absolute path of names with 1 to $NAME_LIMIT printable characters"),
+            .Missing => out.push("no such entry"),
+            .NoParent => out.push("no such parent directory"),
+            .NotDirectory => out.push("not a directory"),
+            .IsDirectory => out.push("is a directory"),
+            .Exists => out.push("destination exists"),
+            .Root => out.push("the root cannot be changed"),
+            .NotEmpty => out.push("directory not empty"),
+            .Cycle => out.push("a directory cannot contain itself"),
+            .NoInode => out.push("no room for another entry"),
+            .TooLarge => out.push("file too large"),
+            .NoSpace => out.push("volume full"),
+        }
+    }
+}

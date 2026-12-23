@@ -1,0 +1,63 @@
+namespace strata
+
+priv fn put_directory(mut tree: Tree, path: str) fails { VolumeError } {
+    let Place { parent, name, .. } = tree.place(path)?
+    let inode = tree.free_inode()?
+    let change: Change = .Directory { parent, name }
+    tree.check(inode, change)?
+    tree.apply(inode, change, 0)
+}
+
+test "a missing entry, a missing parent and a file in the way are different" {
+    let tree = Tree.new()
+    assert tree.find("/")? == ROOT
+    assert (try tree.find("/logs")).err() is .Some(.Missing)
+    assert (try tree.place("/logs/app")).err() is .Some(.NoParent)
+    assert tree.place("/logs")?.inode.is_none()
+    tree.apply(Inode { number: 1 }, .File { parent: ROOT, name: "logs", size: 0 }, 1)
+    assert (try tree.place("/logs/app")).err() is .Some(.NotDirectory)
+    assert (try tree.place("/logs/app/x")).err() is .Some(.NotDirectory)
+    assert (try tree.find("/logs/app")).err() is .Some(.NotDirectory)
+    assert (try tree.place("/")).err() is .Some(.Root)
+}
+
+test "paths are absolute and names have a limit" {
+    let tree = Tree.new()
+    for path in ["", "a", "/.", "/..", "//a", "/a/", "/a b", "/01234567890123456789012345678901"] {
+        assert (try tree.place(path)).err() is .Some(.BadPath)
+    }
+    assert tree.place("/0123456789012345678901234567890")?.name.len() == NAME_LIMIT
+}
+
+test "a moved directory keeps its children and cannot go into itself" {
+    let tree = Tree.new()
+    put_directory(mut tree, "/a")?
+    put_directory(mut tree, "/a/b")?
+    let a = tree.find("/a")?
+    let into_itself: Change = .Move { parent: tree.find("/a/b")?, name: "c" }
+    assert (try tree.check(a, into_itself)).err() is .Some(.Cycle)
+    assert (try tree.check(a, .Move { parent: a, name: "c" })).err() is .Some(.Cycle)
+    assert (try tree.check(a, .Remove)).err() is .Some(.NotEmpty)
+    let renamed: Change = .Move { parent: ROOT, name: "new" }
+    tree.check(a, renamed)?
+    tree.apply(a, renamed, 0)
+    assert tree.path(tree.find("/new/b")?) == "/new/b"
+}
+
+test "an inode stays with one path until it is moved" {
+    let tree = Tree.new()
+    let one = Inode { number: 1 }
+    let file: Change = .File { parent: ROOT, name: "a", size: 0 }
+    tree.apply(one, file, 1)
+    tree.check(one, file)?
+    assert (try tree.check(Inode { number: 2 }, file)).err() is .Some(.Exists)
+    assert (try tree.check(one, .File { parent: ROOT, name: "b", size: 0 })).err() is .Some(.Exists)
+    assert (try tree.check(ROOT, .Remove)).err() is .Some(.Root)
+    assert tree.free_inode()?.to_u64() == 2
+}
+
+test "there is room for 63 entries" {
+    let tree = Tree.new()
+    for i in 1..INODES { put_directory(mut tree, "/d$i")? }
+    assert (try put_directory(mut tree, "/one-more")).err() is .Some(.NoInode)
+}
