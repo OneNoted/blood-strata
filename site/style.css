@@ -241,10 +241,10 @@ main h2 + p, main h2 + figure { margin-top: 0.9rem; }
 .anatomy .cells { stroke: var(--erased); stroke-dasharray: 0.84 0.16; }
 .anatomy .bits { stroke: var(--saved); }
 .anatomy .commit { stroke: var(--pending); }
-.anatomy ul { display: grid; grid-template-columns: 6.84fr 6.84fr 1.34fr; gap: 0 1%; padding: 0; margin-top: 0.6rem; list-style: none; font-size: 0.8125rem; line-height: 1.3; }
-.anatomy li { border-top: 2px solid currentColor; padding-top: 0.3rem; }
-.anatomy li:nth-child(3) { border-top-width: 2px; }
-.anatomy li:last-child { grid-column: 1 / -1; justify-self: end; border: 0; color: var(--pending); font-weight: 600; }
+.anatomy ul { display: grid; grid-template-columns: 7fr 7fr 1.5fr 0.84fr; padding: 0; margin-top: 0.6rem; list-style: none; font-size: 0.8125rem; line-height: 1.3; }
+.anatomy li { border-top: 2px solid currentColor; padding-top: 0.3rem; margin-right: 2.3%; }
+.anatomy li:nth-child(3) { margin-right: 44%; }
+.anatomy li:last-child { margin: 0; padding-top: 1.4rem; color: var(--pending); font-weight: 600; white-space: nowrap; direction: rtl; }
 .steps ol { padding-left: 1.3rem; }
 .steps li + li { margin-top: 0.5rem; }
 .steps p { margin-top: 1rem; }

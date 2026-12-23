@@ -153,18 +153,18 @@
       <p><a href="https://github.com/OneNoted/blood-strata/releases/latest">Download it for Linux or macOS</a>, or build it with <a href="https://blood-lang.org">Blood</a>:</p>
 <pre tabindex="0"><code>git clone https://github.com/OneNoted/blood-strata
 cd blood-strata
-blood build -o strata</code></pre>
+blood build -o build/strata</code></pre>
       <h3>Lose power on purpose</h3>
       <p>The second write stops one byte before its commit.</p>
-<pre tabindex="0"><code><b>./strata new ring.img</b>
+<pre tabindex="0"><code><b>build/strata new ring.img</b>
 ring.img: 4 sectors of 4 slots, all erased
-<b>./strata append ring.img 3 100 3870</b>
+<b>build/strata append ring.img 3 100 3870</b>
 serial 0 committed at byte 0
-<b>./strata append ring.img 3 110 3850 --cut 15</b>
+<b>build/strata append ring.img 3 110 3850 --cut 15</b>
 strata: power cut after 15 bytes
-<b>./strata append ring.img 3 120 3840</b>
+<b>build/strata append ring.img 3 120 3840</b>
 serial 1 committed at byte 32
-<b>./strata list ring.img</b>
+<b>build/strata list ring.img</b>
 serial  sensor  tick  value
      0       3   100   3870
      1       3   120   3840</code></pre>
