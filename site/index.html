@@ -22,7 +22,7 @@
 <link rel="apple-touch-icon" href="touch.png">
 <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<noscript><style>.mains, .chart { display: none !important; }</style></noscript>
+<noscript><style>.mains, .cuts, .verdict, .tally { display: none !important; }</style></noscript>
 <script type="module" src="app.js"></script>
 <script type="application/ld+json">
 {
@@ -84,7 +84,7 @@
     <p class="verdict" id="verdict" role="status"></p>
     <p class="tally" id="tally"></p>
   </div>
-  <p class="lede">Strata saves sensor readings on NOR flash. Cut the power at any byte of a write, and every reading that was saved before is still there. The chip is simulated and slowed down so that you can hit the moment. The code that writes to it is the real library.</p>
+  <p class="lede">Strata is a library that saves sensor readings on NOR flash. Cut the power at any byte of a write, and every reading saved before is still there. This chip is simulated and slowed down so that you can hit the moment. The code that writes to it is the real library.</p>
   <svg class="cord" id="cord" aria-hidden="true"><path></path></svg>
 </section>
 
@@ -130,7 +130,7 @@
 
 <section class="proof" aria-labelledby="proof-title">
   <h2 id="proof-title">Checked in every state, with no sampling</h2>
-  <p>A test with random power cuts can miss the one that hurts. A small chip has few enough states to visit them all, and that is what Strata’s proof does. In each one it cuts the next write after every byte, opens the flash again and compares what comes back.</p>
+  <p>A test with random power cuts can miss the one that hurts. Count each slot as empty, torn or saved, and a small chip has few enough states to visit them all. That is what Strata’s proof does. In each state it cuts the next write after every byte, opens the flash again and compares what comes back.</p>
   <table>
     <thead><tr><th scope="col">Simulated flash</th><th scope="col">States</th><th scope="col">Writes and power cuts</th></tr></thead>
     <tbody>
@@ -153,6 +153,7 @@
       <p><a href="https://github.com/OneNoted/blood-strata/releases/latest">Download it for Linux or macOS</a>, or build it with <a href="https://blood-lang.org">Blood</a>:</p>
 <pre tabindex="0"><code>git clone https://github.com/OneNoted/blood-strata
 cd blood-strata
+blood pkg fetch
 blood build -o build/strata</code></pre>
       <h3>Lose power on purpose</h3>
       <p>The second write stops one byte before its commit.</p>

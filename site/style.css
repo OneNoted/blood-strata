@@ -97,12 +97,15 @@ pre b { font-weight: 700; }
   --pad: 0.75rem;
   --gap: 0.5rem;
   --step: 1px;
-  --cell: round(down, (100cqi - 2 * var(--pad) - 3 * var(--gap)) / 66, var(--step));
+  --cell: calc((100cqi - 2 * var(--pad) - 3 * var(--gap)) / 66);
   container-type: inline-size;
   position: relative;
   margin: 0.75rem 0;
   background: var(--epoxy);
   border-radius: 3px;
+}
+@supports (width: round(down, 1px, 1px)) {
+  .chip { --cell: round(down, (100cqi - 2 * var(--pad) - 3 * var(--gap)) / 66, var(--step)); }
 }
 @media (min-resolution: 2dppx) { .chip { --step: 0.5px; } }
 

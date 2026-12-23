@@ -11,7 +11,7 @@ Strata is a power-loss safe journal for sensor readings on NOR flash, written in
 ## What you can do with it
 
 - **Cut a write at any byte** and see what is left: `strata append ring.img 3 110 3850 --cut 15`, or with the plug on the [live page](https://onenoted.github.io/blood-strata/).
-- **Check the promise yourself.** `mise run prove` visits every state of small chips and cuts every write after every byte, 5,563,663 writes and cuts for the chip on the page. [What it covers](docs/proof.md)
+- **Check the promise yourself.** `mise run prove` visits every state of small chips and cuts each write after every byte, 5,563,663 writes and cuts for the chip on the page. [What it covers](docs/proof.md)
 - **Run a logger** with a queue, regular power cuts and flash that wears out: `strata simulate ring.img --cut-every 181 --endurance 2`. [The ring](docs/ring.md)
 - **Look at the SPI pins** of a write in GTKWave or PulseView: `strata trace ring.img 3 130 3830 --vcd -o write.vcd`. [The SPI bus](docs/spi.md)
 - **Keep files and directories** on a 64 KiB volume and get earlier versions back: `strata fs notes.img init`. [Files on a volume](docs/volume.md)
@@ -33,6 +33,7 @@ To build it, install [Blood](https://blood-lang.org) and Clang, then:
 ```sh
 git clone https://github.com/OneNoted/blood-strata
 cd blood-strata
+blood pkg fetch
 blood build -o build/strata
 ```
 
@@ -77,7 +78,7 @@ For people who read Blood, the interesting part is that the promise is checked b
 | [proof](proof) | The two proofs |
 | [cli](cli), [wasm](wasm), [site](site) | The command line, the WebAssembly library and the page |
 
-`mise run check`, `lint`, `test`, `build` and `site` do what they say. `test` includes the proof.
+With [mise](https://mise.jdx.dev), `mise run check`, `lint`, `test`, `build` and `site` do what they say. `test` includes the proof.
 
 ## Limits
 
