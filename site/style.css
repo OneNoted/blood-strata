@@ -61,7 +61,7 @@ p { max-width: 44rem; text-wrap: pretty; }
 a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
 a:hover { text-decoration-thickness: 3px; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
-code, pre { font-family: var(--mono); font-size: 0.875em; }
+code, pre { font-family: var(--mono); font-size: 0.875em; font-variant-ligatures: none; }
 
 pre {
   margin: 0.75rem 0 2rem;
@@ -271,7 +271,7 @@ footer ul { margin-top: 0.75rem; padding: 0; list-style: none; }
 footer li + li { margin-top: 0.25rem; }
 
 @media (max-width: 30rem) {
-  pre { font-size: 0.75rem; padding: 0.8rem; }
+  pre { font-size: 0.7rem; padding: 0.8rem 0.6rem; }
 }
 
 @media (min-width: 60rem) {
