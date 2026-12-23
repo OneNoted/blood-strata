@@ -47,9 +47,9 @@ pub enum Command {
         write: WriteOptions,
         @cli.Command(help: "Lose power after this many bytes", value_name: "BYTES")
         cut: Option<u64>,
-        @cli.Command(short: "o", help: "File for the samples, one byte each", value_name: "FILE")
-        output: str,
-        @cli.Command(help: "Write a VCD waveform for GTKWave or PulseView instead")
+        @cli.Command(short: "o", help: "File for the samples, instead of standard output", value_name: "FILE")
+        output: Option<str>,
+        @cli.Command(help: "Write a VCD waveform for GTKWave or PulseView instead of one byte per sample")
         vcd: bool,
     },
     @cli.Command(help: "Check recorded SPI pins against the ring they started from")

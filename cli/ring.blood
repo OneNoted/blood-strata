@@ -110,8 +110,8 @@ priv fn log_events(path: str, moments: [strata.Moment], endurance: u64) needs { 
 }
 
 pub fn replay(path: str, events: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
-    let text = read_text(events)?
-    let moments = strata.parse_events(text) catch { cause => fail .Events { path: events.clone(), cause } }
+    let text = read_file(events)?
+    let moments = strata.parse_events(std.text.from_utf8_lossy(text)) catch { cause => fail .Events { path: events.clone(), cause } }
     log_events(path, moments, 10_000)?
 }
 
@@ -119,17 +119,24 @@ pub fn simulate(path: str, work: strata.Workload, endurance: u64) needs { std.sy
     log_events(path, work.events(), endurance)?
 }
 
-pub fn trace(write: WriteOptions, cut: Option<u64>, output: str, vcd: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+pub fn trace(write: WriteOptions, cut: Option<u64>, output: Option<str>, vcd: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let bus = strata.Bus.new(load_ring(write.ring)?)
     let ring = strata.Ring.open(mut bus) catch { cause => fail .Ring(cause) }
     bus.wire.device.chip.power = cut
     let outcome = try ring.append(mut bus, write.reading())
-    if vcd { save(output, strata.waveform(bus.trace))? } else { save(output, bus.trace)? }
     let ending = match outcome {
         .Ok(plan) => "serial ${plan.serial.to_u64()} committed",
         .Err(cause) => "$cause",
     }
-    say("$output: ${bus.trace.len()} samples, $ending")?
+    let report = "${bus.trace.len()} samples, $ending"
+    let recording: Vec<u8> = if vcd { std.bytes.of_str(strata.waveform(bus.trace)) } else { std.mem.take(mut bus.trace) }
+    if output is .Some(path) {
+        save(path, recording)?
+        say("$path: $report")?
+    } else {
+        print(recording)?
+        std.sys.Stdio.eprintln(report)
+    }
 }
 
 pub fn verify(path: str, samples: str, output: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {

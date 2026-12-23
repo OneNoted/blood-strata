@@ -3,6 +3,7 @@ namespace strata.cli
 pub enum Fault {
     Usage(str)
     Io(std.sys.IoError)
+    TooLong { path: str, limit: u64 }
     NotARing { path: str }
     NotAVolume { path: str }
     Ring(strata.RingError)
@@ -30,6 +31,7 @@ impl std.Show for Fault {
             .NotARing(path) => out.push("$path is not a ring image: expected 256 bytes, or 2 to ${strata.MOST_SECTORS} sectors of ${strata.REAL_SECTOR} bytes"),
             .NotAVolume(path) => out.push("$path is not a volume image: expected ${strata.VOLUME.size()} bytes"),
             .Ring(cause) => out.push("$cause"),
+            .TooLong { path, limit } => out.push("$path is longer than $limit bytes"),
             .Volume(cause) => out.push("$cause"),
             .Archive(cause) => out.push("$cause"),
             .Events { path, cause } => out.push("$path, $cause"),

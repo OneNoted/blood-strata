@@ -1,30 +1,54 @@
 namespace strata.cli
 
-pub fn say(text: str) needs { std.sys.Stdio } fails { Fault } {
-    std.sys.Stdio.write_out("$text\n") catch { error => fail .Io(error) }
+const MOST_INPUT: u64 = 16 << 20
+
+pub fn say(text: str) needs { std.sys.Stdio } fails { Fault } { print("$text\n")? }
+
+pub fn print(bytes: [u8]) needs { std.sys.Stdio } fails { Fault } {
+    std.sys.Stdio.write_out(bytes) catch { error => fail .Io(error) }
 }
 
 pub fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
-    std.sys.Fs.read(path) catch { error => fail .Io(error) }
+    let bytes = read_beyond(path, MOST_INPUT)?
+    if bytes.len() > MOST_INPUT { fail .TooLong { path: path.clone(), limit: MOST_INPUT } }
+    bytes
 }
 
-pub fn read_text(path: str) -> str needs { std.sys.Fs } fails { Fault } {
-    std.text.from_utf8_lossy(read_file(path)?)
+priv fn read_beyond(path: str, limit: u64) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        while bytes.len() <= limit && std.sys.Fs.read_some(fd, mut bytes)? > 0 {}
+    } catch { error => fail .Io(error.with_path(path)) }
+    bytes.into_vec()
 }
 
 pub fn save(path: str, bytes: [u8]) needs { std.sys.Fs } fails { Fault } {
-    std.sys.Fs.write_atomic(path, bytes) catch { error => fail .Io(error) }
+    try { replace(path, bytes)? } catch { error => fail .Io(error.with_path(path)) }
+}
+
+priv fn replace(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? { return std.sys.Fs.write_atomic(path, bytes)? }
+    let fd = std.sys.Fs.open(path, .WriteOnly)?
+    defer std.sys.Fs.close(move fd)?
+    if std.sys.Fs.stat_fd(fd)?.kind is .File { std.sys.Fs.write(std.sys.Fs.resolve(path)?, bytes.to_vec())? }
+    else { std.sys.Fs.write_all(fd, bytes)? }
 }
 
 pub fn save_new(path: str, bytes: [u8]) needs { std.sys.Fs } fails { Fault } {
-    if std.sys.Fs.exists(path) catch { error => fail .Io(error) } {
-        fail .Io(std.sys.IoError { path: path.clone(), kind: .Exists })
-    }
-    save(path, bytes)?
+    try { create(path, bytes)? } catch { error => fail .Io(error.with_path(path)) }
+}
+
+priv fn create(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    errdefer { let _ = try std.sys.Fs.remove(path) }
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, bytes)?
 }
 
 pub fn load_ring(path: str) -> strata.Chip needs { std.sys.Fs } fails { Fault } {
-    let bytes = read_file(path)?
+    let bytes = read_beyond(path, strata.MOST_SECTORS * strata.REAL_SECTOR)?
     let size = bytes.len()
     let .Some(part) = strata.Geometry.of_size(size) else { fail .NotARing(path.clone()) }
     let chip = strata.Chip.holding(part, bytes)
@@ -35,7 +59,7 @@ pub fn load_ring(path: str) -> strata.Chip needs { std.sys.Fs } fails { Fault } 
 }
 
 pub fn load_volume(path: str) -> strata.Chip needs { std.sys.Fs } fails { Fault } {
-    let bytes = read_file(path)?
+    let bytes = read_beyond(path, strata.VOLUME.size())?
     if bytes.len() != strata.VOLUME.size() { fail .NotAVolume(path.clone()) }
     strata.Chip.holding(strata.VOLUME, bytes)
 }

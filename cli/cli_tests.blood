@@ -59,6 +59,16 @@ test "a map tells one kind of damage from another" {
     }
 }
 
+test "a ring behind a link stays behind the link" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let _ = strata_in("new ring.img")
+        std.sys.Fs.symlink("ring.img", "link.img")?
+        assert strata_in("append link.img 1 2 3") == 0
+        assert output_of("list ring.img --csv")? == "serial,sensor,tick,value\n0,1,2,3\n"
+        assert strata_in("new link.img") == 4
+    }
+}
+
 test "larger parts work the same" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         assert strata_in("new big.img --sectors 1") == 2
@@ -92,6 +102,9 @@ test "a recorded write is checked against the ring it started from" {
         assert output_of("verify ring.img cut.bin -o after.img")?.ends_with("samples are valid, 15 bytes programmed, 0 erased\n")
         assert output_of("map after.img")?.contains("   0  torn")
         assert output_of("verify after.img cut.bin")?.starts_with("3 cut.bin: sample ")
+        assert strata_in("trace ring.img 7 65535 4012 --cut 15") == 0
+        assert std.sys.Stdio.Capture.stdout_bytes() == std.sys.Fs.read("cut.bin")?
+        assert std.sys.Stdio.Capture.stderr_text()?.ends_with("samples, power cut\n")
         assert strata_in("trace ring.img 7 1 1 --vcd -o write.vcd") == 0
         assert std.sys.Fs.read_text("write.vcd")?.starts_with("$$timescale 1 ns $$end\n")
     }

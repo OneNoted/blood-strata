@@ -9,7 +9,7 @@ strata verify examples/full.img cut.bin -o after.img
 strata map after.img
 ```
 
-Open the VCD file in GTKWave or PulseView. `verify` follows the samples from the image they started from, compares every answer of the flash and names the first sample that cannot follow.
+Open the VCD file in GTKWave or PulseView. Without `-o`, the samples go to standard output. `verify` follows the samples from the image they started from, compares every answer of the flash and names the first sample that cannot follow.
 
 ## Samples
 
