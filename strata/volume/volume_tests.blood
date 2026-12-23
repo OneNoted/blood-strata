@@ -141,7 +141,7 @@ test "a damaged newest header is reported instead of going back in time" {
     seal(mut chip, FIRST_BANK.successor(), 0)?
     for (at, byte) in [(3u64, 77u8), (0, 0x52), (255, 1), (200, 0)] {
         let spoiled = chip.clone()
-        spoiled.bytes[bank_size(VOLUME) + at] = byte
+        spoiled.bytes[VOLUME.bank_size() + at] = byte
         assert stops(mut spoiled) == .Some((0, .Header))
     }
 }

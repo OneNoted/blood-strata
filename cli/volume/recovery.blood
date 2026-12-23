@@ -61,7 +61,7 @@ priv fn describe_bank(mut chip: strata.Chip, index: u64) -> str fails { Fault } 
             _ => "bank $index has a damaged header",
         }
     }
-    let end = strata.frames_per_bank(chip.part)
+    let end = chip.part.frames_per_bank()
     let scan = strata.Volume.scan(mut chip, bank, frames, end) catch { cause => fail .Volume(.Flash(cause)) }
     let volume = scan.volume
     let space = volume.space()
@@ -100,8 +100,8 @@ pub fn recover(file: VolumeImage, command: RecoveryCommand) needs { std.sys.Fs, 
         },
         .History { bank } => {
             if bank > 1 { fail .Usage("a volume has banks 0 and 1") }
-            let start = bank.to_u64() * strata.bank_size(chip.part)
-            for slot in 0..strata.frames_per_bank(chip.part) {
+            let start = bank.to_u64() * chip.part.bank_size()
+            for slot in 0..chip.part.frames_per_bank() {
                 let at = start + slot * strata.FRAME
                 let state = strata.FrameState.read(chip.bytes[at..at + strata.FRAME])
                 if !(state is .Erased) { say("$slot  ${describe_frame(state)}")? }

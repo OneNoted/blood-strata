@@ -77,7 +77,7 @@ pub fn Volume.scan<F: Nor>(mut flash: F, bank: Bank, snapshot: u64, end: u64) ->
             .Erased | .Torn if slot <= snapshot => .Some(.Snapshot),
             .Erased => {
                 let after = bank.at(part, slot + 1)
-                let rest = bank.at(part, frames_per_bank(part)) - after
+                let rest = bank.at(part, part.frames_per_bank()) - after
                 if !blank(mut flash, after, rest)? { scan.damage = .Some(.Hole) }
                 return scan
             },
@@ -106,7 +106,7 @@ pub fn Volume.scan<F: Nor>(mut flash: F, bank: Bank, snapshot: u64, end: u64) ->
 pub fn Volume.select<F: Nor>(mut flash: F) -> (Bank, u64) fails { VolumeError } {
     settle(mut flash) catch { cause => fail .Flash(cause) }
     let part = flash.geometry()
-    if part.page % FRAME != 0 || part.sectors % 2 != 0 || frames_per_bank(part) > MOST_FRAMES { fail .Unfit }
+    if part.page % FRAME != 0 || part.sectors % 2 != 0 || part.frames_per_bank() > MOST_FRAMES { fail .Unfit }
     let first = Header.read(mut flash, 0) catch { cause => fail .Flash(cause) }
     let second = Header.read(mut flash, 1) catch { cause => fail .Flash(cause) }
     match (first, second) {
@@ -128,7 +128,7 @@ pub fn Volume.format<F: Nor>(mut flash: F) -> Volume fails { VolumeError } {
 
 pub fn Volume.mount<F: Nor>(mut flash: F) -> Volume fails { VolumeError } {
     let (bank, snapshot) = Volume.select(mut flash)?
-    let end = frames_per_bank(flash.geometry())
+    let end = flash.geometry().frames_per_bank()
     let scan = Volume.scan(mut flash, bank, snapshot, end) catch { cause => fail .Flash(cause) }
     if scan.damage is .Some(damage) { fail .Unreadable { bank: bank.index, slot: scan.volume.next, damage } }
     scan.volume
@@ -140,7 +140,7 @@ pub fn Volume.read<F: Nor>(volume: Volume, mut flash: F, inode: Inode) -> Vec<u8
     let data: Vec<u8> = [0 for _ in 0..size]
     for part in 0..chunks_for(size) {
         let from = part * CHUNK_BYTES
-        let at = volume.bank.at(volume.part, first + part) + 7
+        let at = volume.bank.at(volume.part, first + part) + CONTENT_AT
         flash.read(at, mut data[from..std.num.min(from + CHUNK_BYTES, size)]) catch { cause => fail .Flash(cause) }
     }
     data
@@ -155,7 +155,7 @@ pub struct Space {
 
 pub fn Volume.space(volume: Volume) -> Space {
     let live = volume.tree.frames()
-    Space { live, free: frames_per_bank(volume.part) - volume.next, reclaimable: volume.next - 1 - live }
+    Space { live, free: volume.part.frames_per_bank() - volume.next, reclaimable: volume.next - 1 - live }
 }
 
 priv fn Tree.parents_first(tree: Tree) -> Vec<Inode> {
@@ -172,7 +172,7 @@ priv fn Tree.parents_first(tree: Tree) -> Vec<Inode> {
 
 priv fn Volume.rebuild<F: Nor>(mut volume: Volume, mut flash: F, goal: Tree, written: Option<Inode>, data: [u8]) fails { VolumeError } {
     let frames = goal.frames()
-    if frames >= frames_per_bank(volume.part) { fail .NoSpace }
+    if frames >= volume.part.frames_per_bank() { fail .NoSpace }
     let bank = volume.bank.successor()
     erase_bank(mut flash, bank) catch { cause => fail .Flash(cause) }
     let slot: u64 = 1
@@ -204,7 +204,7 @@ priv fn Volume.commit<F: Nor>(mut volume: Volume, mut flash: F, inode: Inode, mo
     volume.tree.check(inode, change)?
     let parts = change.chunks()
     let first = volume.next
-    if first + parts >= frames_per_bank(volume.part) {
+    if first + parts >= volume.part.frames_per_bank() {
         let goal = volume.tree.clone()
         goal.apply(inode, change, 0)
         return volume.rebuild(mut flash, goal, if change is .File { .. } { .Some(inode) } else { .None }, data)?
@@ -216,7 +216,7 @@ priv fn Volume.commit<F: Nor>(mut volume: Volume, mut flash: F, inode: Inode, mo
 
 pub fn Volume.put<F: Nor>(mut volume: Volume, mut flash: F, path: str, data: [u8]) fails { VolumeError } {
     let Place { parent, name, inode } = volume.tree.place(path)?
-    if chunks_for(data.len()) + 2 > frames_per_bank(volume.part) { fail .TooLarge }
+    if chunks_for(data.len()) + 2 > volume.part.frames_per_bank() { fail .TooLarge }
     let target = if inode is .Some(old) { old } else { volume.tree.free_inode()? }
     volume.commit(mut flash, target, .File { parent, name, size: data.len() }, data)?
 }

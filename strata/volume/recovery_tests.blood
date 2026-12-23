@@ -25,7 +25,7 @@ test "a damaged log gives back everything before the damage" {
     let target = Chip.new(VOLUME)
     let rescued = scan.volume.rescue(mut chip, mut target)?
     assert rescued.orphans == 0 && rescued.bank.index == 1
-    assert blank(mut target, 0, bank_size(VOLUME))?
+    assert blank(mut target, 0, VOLUME.bank_size())?
     assert read_path(mut target, "/file")? == [1]
 }
 

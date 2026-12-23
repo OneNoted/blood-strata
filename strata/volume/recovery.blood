@@ -11,7 +11,7 @@ pub fn Checkpoint.parse(text: str) -> Option<Checkpoint> {
     let bank = number(parts[0], 1)?
     if parts.len() == 1 { return .Some(Checkpoint { bank }) }
     if parts.len() > 2 { return .None }
-    .Some(Checkpoint { bank, slot: .Some(number(parts[1], frames_per_bank(VOLUME) - 1)?) })
+    .Some(Checkpoint { bank, slot: .Some(number(parts[1], VOLUME.frames_per_bank() - 1)?) })
 }
 
 priv fn ends_in_change<F: Nor>(mut flash: F, bank: Bank, slot: u64) -> bool fails { FlashError } {
@@ -28,7 +28,7 @@ pub fn Checkpoint.open<F: Nor>(point: Checkpoint, mut flash: F) -> Scan fails { 
     let .Sealed { bank, frames } = header else {
         fail .Unreadable { bank: point.bank, slot: 0, damage: .Header }
     }
-    let end = if point.slot is .Some(slot) { slot + 1 } else { frames_per_bank(flash.geometry()) }
+    let end = if point.slot is .Some(slot) { slot + 1 } else { flash.geometry().frames_per_bank() }
     let scan = Volume.scan(mut flash, bank, frames, end) catch { cause => fail .Flash(cause) }
     if !scan.sealed { fail .Unreadable { bank: bank.index, slot: scan.volume.next, damage: scan.damage ?? .Snapshot } }
     if point.slot is .Some(slot) {

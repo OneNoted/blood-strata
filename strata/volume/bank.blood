@@ -19,23 +19,23 @@ pub enum Header {
     Sealed { bank: Bank, frames: u64 }
 }
 
-pub fn bank_size(part: Geometry) -> u64 { part.size() / 2 }
+pub fn Geometry.bank_size(part: Geometry) -> u64 { part.size() / 2 }
 
-pub fn frames_per_bank(part: Geometry) -> u64 { bank_size(part) / FRAME }
+pub fn Geometry.frames_per_bank(part: Geometry) -> u64 { part.bank_size() / FRAME }
 
-pub fn Bank.at(bank: Bank, part: Geometry, slot: u64) -> u64 { bank.index * bank_size(part) + slot * FRAME }
+pub fn Bank.at(bank: Bank, part: Geometry, slot: u64) -> u64 { bank.index * part.bank_size() + slot * FRAME }
 
 pub fn Bank.successor(bank: Bank) -> Bank { Bank { index: 1 - bank.index, generation: bank.generation.next() } }
 
 pub fn Header.read<F: Nor>(mut flash: F, index: u64) -> Header fails { FlashError } {
     let bytes: [u8; 256] = [0; 256]
     let part = flash.geometry()
-    flash.read(index * bank_size(part), mut bytes)?
+    flash.read(index * part.bank_size(), mut bytes)?
     match FrameState.read(bytes) {
         .Erased => .Blank,
         .Torn => .Torn,
         .Sound(frame) => match frame.entry {
-            .Seal { bank, frames } if frame.slot == 0 && frame.inode == ROOT && bank == index && frames < frames_per_bank(part) =>
+            .Seal { bank, frames } if frame.slot == 0 && frame.inode == ROOT && bank == index && frames < part.frames_per_bank() =>
                 .Sealed { bank: Bank { index, generation: frame.generation }, frames },
             _ => .Suspect,
         },
