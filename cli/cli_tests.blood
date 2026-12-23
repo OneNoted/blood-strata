@@ -39,6 +39,23 @@ test "a plan names what an erase gives up" {
         for tick in 0..16 { let _ = strata_in("append ring.img 1 $tick 1") }
         assert output_of("plan ring.img")? ==
             "serial 16 goes to byte 0 and moves 80 bytes\nerasing sector 0 gives up serials 0, 1, 2, 3\n"
+        assert strata_in("append ring.img 1 16 1 --cut 40") == 5
+        assert output_of("plan ring.img")? ==
+            "serial 16 goes to byte 0 and moves 80 bytes\nerasing sector 0 gives up serials 3\n"
+        assert strata_in("append ring.img 1 16 1 --cut 66") == 5
+        assert output_of("plan ring.img")? ==
+            "serial 16 goes to byte 0 and moves 80 bytes\nerasing sector 0 gives up nothing\n"
+    }
+}
+
+test "a map tells one kind of damage from another" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let _ = strata_in("new ring.img")
+        for tick in 0..5 { let _ = strata_in("append ring.img 1 $tick 1") }
+        let bytes = std.sys.Fs.read("ring.img")?
+        for (at, byte) in [(15u64, 1u8), (30, 0), (32, 0xff)] { bytes[at] = byte }
+        std.sys.Fs.write("ring.img", bytes)?
+        assert output_of("map ring.img")?.contains("   0  bad marker  bad tag  bad pair   #3\n  64          #4        .         .    .\n")
     }
 }
 
@@ -58,7 +75,7 @@ test "a logger run says where every sample went" {
         std.sys.write_text("bad.csv", "3,0\n2,1")?
         let _ = strata_in("new ring.img")
         let report = output_of("replay ring.img events.csv")?
-        assert report.starts_with("arrived    4\ncommitted  3\nwaiting    0\ndropped    0 by a full queue\nlost       1 in 1 power cuts\n")
+        assert report.starts_with("arrived    4\ncommitted  3\nwaiting    0\nqueue      at most 2 of 8\ndropped    0 by a full queue\nlost       1 in 1 power cuts\n")
         assert output_of("replay ring.img bad.csv")? == "3 bad.csv, line 2: time moves backwards\n"
         let _ = strata_in("new worn.img")
         assert output_of("simulate worn.img --cut-every 181 --endurance 2")?.ends_with(

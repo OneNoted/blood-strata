@@ -47,7 +47,7 @@ priv fn cell(slot: strata.Slot) -> str {
         .Erased => ".",
         .Uncommitted => "torn",
         .Committed(record) => "#${record.serial.to_u64()}",
-        _ => "bad",
+        _ => "$slot",
     }
 }
 
@@ -95,6 +95,7 @@ priv fn log_events(path: str, moments: [strata.Moment], endurance: u64) needs { 
     say("arrived    ${tally.arrivals}")?
     say("committed  ${tally.committed}")?
     say("waiting    ${logger.pending()}")?
+    say("queue      at most ${tally.peak} of ${strata.QUEUE_DEPTH}")?
     say("dropped    ${tally.dropped} by a full queue")?
     say("lost       ${tally.lost} in ${tally.outages} power cuts")?
     say("busy       ${tally.busy} of ${logger.now} ticks")?

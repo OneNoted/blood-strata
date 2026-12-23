@@ -1,6 +1,6 @@
 # The ring
 
-A ring is the whole flash used as a loop of slots. New readings go into the next empty slot. When the last sector is full, the oldest one is erased and used again.
+A ring is the whole flash used as a loop of slots. New readings go into the next empty slot. When all sectors are full, the oldest one is erased and used again.
 
 ## Commands
 
@@ -44,7 +44,7 @@ Flash is erased to 0xff, and writing can only turn ones into zeros. A write ther
 2. Program bytes 0 to 14 and read them back.
 3. Program byte 15 by itself.
 
-A slot counts when byte 15 is zero, the tag is right and every byte agrees with its inverted copy. A slot that was cut off stays as it is until its sector is erased. The next reading goes behind it and takes the same serial.
+A slot counts when byte 15 is zero, the tag is right and every byte agrees with its inverted copy. A slot that was cut off stays as it is until its sector is erased. The next reading goes behind it and takes the same serial. If it was the first slot of a sector, Strata cannot tell whether the erase before it was finished, and erases that sector again.
 
 After a restart Strata reads all slots once and looks for the place where the serials stop rising. That is the newest reading. Serials wrap from 65535 to 0, and a ring has at most 32767 slots, so the order is never in doubt. Records that cannot belong to one ring are refused.
 
@@ -59,6 +59,7 @@ $ strata replay ring.img examples/blackout.csv
 arrived    4
 committed  3
 waiting    0
+queue      at most 2 of 8
 dropped    0 by a full queue
 lost       1 in 1 power cuts
 busy       63 of 63 ticks
@@ -76,6 +77,7 @@ $ strata simulate worn.img --ticks 1300 --every 24 --cut-every 181 --endurance 2
 arrived    55
 committed  30
 waiting    2
+queue      at most 7 of 8
 dropped    0 by a full queue
 lost       23 in 7 power cuts
 busy       905 of 1300 ticks
