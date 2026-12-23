@@ -10,9 +10,8 @@ test "a trace holds samples, power cuts and waits" {
 }
 
 test "a bad line is named" {
-    for bad in ["1,0\n2,256,1,1", "1,0\n1,1,2", "1,0\n3,4,0,1,", "1,0\n1,2", "1,0\n", "1,0\n1, 0", "1,0\n1,0\n\n"] {
-        let line = if bad.ends_with("\n\n") { 3 } else { 2u64 }
-        if bad != "1,0\n" { assert (try parse_events(bad)).err() is .Some(.Malformed(at)) && at == line }
+    for bad in ["2,256,1,1", "1,1,2", "3,4,0,1,", "1,2", "1, 0", "+1,0", "", "x"] {
+        assert (try parse_events("1,0\n$bad\n2,0")).err() is .Some(.Malformed(2))
     }
     assert (try parse_events("3,0\n2,1")).err() is .Some(.Backwards(2))
 }

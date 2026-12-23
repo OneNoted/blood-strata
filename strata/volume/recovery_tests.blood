@@ -10,7 +10,7 @@ priv fn opened(mut chip: Chip, text: str) -> Scan fails { VolumeError } {
 test "a checkpoint is a bank or a slot in it" {
     assert Checkpoint.parse("0") == .Some(Checkpoint { bank: 0 })
     assert Checkpoint.parse("1@127") == .Some(Checkpoint { bank: 1, slot: .Some(127) })
-    for bad in ["", "2", "0@128", "0@", "1@1x", "@1", "0@1@2"] { assert Checkpoint.parse(bad).is_none() }
+    for bad in ["", "2", "0@128", "0@", "1@1x", "0@+3", "@1", "0@1@2"] { assert Checkpoint.parse(bad).is_none() }
 }
 
 test "a damaged log gives back everything before the damage" {

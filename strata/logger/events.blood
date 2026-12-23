@@ -29,6 +29,7 @@ impl std.Show for EventError {
 }
 
 priv fn number(text: str, limit: u64) -> Option<u64> {
+    if text.starts_with("+") { return .None }
     let value = std.num.parse_u64(text) ?? return .None
     if value <= limit { .Some(value) } else { .None }
 }

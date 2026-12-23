@@ -3,7 +3,7 @@ namespace strata.proof
 priv fn report<A>(what: str, proof: verify.Proof<A>) -> bool needs { std.sys.Stdio } {
     match proof {
         .Proved { stats: .Graph { states, edges, .. } } => {
-            std.sys.Stdio.eprintln("proved   $what: $edges writes and power cuts from $states states")
+            std.sys.Stdio.eprintln("proved   $what: $states states, $edges writes and power cuts")
             true
         },
         .Violated { detail, .. } => {
@@ -27,7 +27,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     sound = report("ring of 3 sectors with erases cut in any pattern", scattered.prove()) && sound
     for sectors in [4u64, 6] {
         let part = strata.Geometry { page: 256, sector: 256, sectors }
-        sound = report("volume with ${sectors / 2 - 1} log frames", VolumeOutages { part }.prove()) && sound
+        sound = report("volume of $sectors sectors", VolumeOutages { part }.prove()) && sound
     }
     if sound { 0 } else { 1 }
 }
