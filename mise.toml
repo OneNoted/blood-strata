@@ -18,3 +18,11 @@ run = [
 [tasks.prove]
 description = "Cut the power at every byte of every write to small flash parts"
 run = ["mkdir -p build", "blood build strata.proof.main -o build/prove", "build/prove"]
+
+[tasks.site]
+description = "Build the page into build/site"
+run = [
+  "rm -rf build/site && mkdir -p build",
+  "cp -R site build/site",
+  "blood build wasm --target wasm32-unknown-unknown --emit cdylib --opt z -o build/site/strata.wasm",
+]

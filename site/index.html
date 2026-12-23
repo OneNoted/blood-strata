@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strata: power-loss safe data logging on NOR flash</title>
+<meta name="description" content="Pull the plug while sensor readings are written to flash and see what comes back. A crash-safe journal, checked for a cut at every byte.">
+<link rel="canonical" href="https://onenoted.github.io/blood-strata/">
+<meta name="theme-color" content="#f5bcc9">
+<meta name="color-scheme" content="light">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Strata">
+<meta property="og:title" content="Strata: power-loss safe data logging on NOR flash">
+<meta property="og:description" content="Pull the plug while sensor readings are written to flash and see what comes back.">
+<meta property="og:url" content="https://onenoted.github.io/blood-strata/">
+<meta property="og:image" content="https://onenoted.github.io/blood-strata/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A flash chip drawn bit by bit, with twelve saved readings and one that was cut off, beside a yellow power plug pulled out of its socket">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<noscript><style>.mains, .chart { display: none !important; }</style></noscript>
+<script type="module" src="app.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://onenoted.github.io/blood-strata/#program",
+      "name": "Strata",
+      "url": "https://onenoted.github.io/blood-strata/",
+      "image": "https://onenoted.github.io/blood-strata/card.png",
+      "description": "A journal that keeps sensor readings on NOR flash through power cuts, with a simulated flash chip, a command line and a WebAssembly library.",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Linux, macOS, any browser with WebAssembly",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "Strata source code",
+      "codeRepository": "https://github.com/OneNoted/blood-strata",
+      "programmingLanguage": "Blood",
+      "targetProduct": { "@id": "https://onenoted.github.io/blood-strata/#program" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <p class="brand"><img src="mark.svg" alt="" width="30" height="30"> Strata</p>
+  <nav aria-label="Project">
+    <a href="#use">Install</a>
+    <a href="https://github.com/OneNoted/blood-strata/tree/master/docs">Docs</a>
+    <a href="https://github.com/OneNoted/blood-strata">Source</a>
+  </nav>
+</header>
+
+<main>
+<section class="bench" id="bench">
+  <h1>A flash log that survives the plug being pulled</h1>
+  <figure class="part">
+    <div class="chip" id="chip">
+      <ul class="pins upper" aria-hidden="true"><li>GND</li><li>/WP</li><li>DO</li><li>/CS</li></ul>
+      <ol class="flash" id="flash" aria-label="The 16 slots of the flash"></ol>
+      <noscript><img src="chip.webp" alt="Twelve saved readings and one that is half written, drawn bit by bit" width="1611" height="966"></noscript>
+      <ul class="pins lower" aria-hidden="true"><li>DI</li><li>CLK</li><li>/HOLD</li><li id="supply">VCC</li></ul>
+    </div>
+    <figcaption>
+      <p class="keys"><span class="saved">saved</span> <span class="pending">not saved yet</span> <span class="empty">erased</span></p>
+      <p>All 2048 bits of a 256 byte chip. A column is a byte, a row is a sector, and only a whole sector can be erased. The temperatures are made up.</p>
+    </figcaption>
+  </figure>
+  <div class="power">
+    <div class="mains">
+      <button class="plug" id="plug" type="button" disabled><span id="plug-label">Pull the plug</span></button>
+      <span class="socket" aria-hidden="true"></span>
+    </div>
+    <p class="now" id="now"><noscript>The live chip needs JavaScript. The rest of the page reads without it.</noscript></p>
+    <p class="verdict" id="verdict" role="status"></p>
+    <p class="tally" id="tally"></p>
+  </div>
+  <p class="lede">Strata saves sensor readings on NOR flash. Cut the power at any byte of a write, and every reading that was saved before is still there. The chip is simulated and slowed down so that you can hit the moment. The code that writes to it is the real library.</p>
+  <svg class="cord" id="cord" aria-hidden="true"><path></path></svg>
+</section>
+
+<section class="cuts" aria-labelledby="cuts-title">
+  <h2 id="cuts-title">All 80 places to cut one write</h2>
+  <p>Once the chip is full, a new reading costs 80 bytes of work: erase the 64 bytes of the oldest sector, write 15 bytes, then write the commit byte. Your browser has just cut the power at each of them. From left to right is when the power went, and every dark square is a reading that came back.</p>
+  <div class="chart" id="chart">
+    <ul class="rows" aria-hidden="true"><li>#0 to #3</li><li>#4 to #15</li><li>#16</li></ul>
+    <div class="plot">
+      <svg id="plot" viewBox="0 0 81 17" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="phases" aria-hidden="true"><span>erasing the oldest sector</span><span>writing #16</span><span>commit byte</span></div>
+      <label class="unseen" for="cut">Byte after which the power is cut</label>
+      <input id="cut" type="range" min="0" max="80" value="71" disabled>
+    </div>
+  </div>
+  <p class="reading" id="reading">The oldest four readings leave in four steps. The other twelve come back every time. The new one appears only with its last byte.</p>
+</section>
+
+<section class="slot-story" aria-labelledby="slot-title">
+  <h2 id="slot-title">One byte decides</h2>
+  <figure class="anatomy">
+    <svg viewBox="0 0 16.34 8" role="img" aria-label="The bits of one slot: seven bytes of reading, the same seven bytes inverted, a tag and a commit byte with all eight bits programmed">
+      <path class="cells" d="M0 .42h14.84M0 1.42h14.84M0 2.42h14.84M0 3.42h14.84M0 4.42h14.84M0 5.42h14.84M0 6.42h14.84M0 7.42h14.84"/>
+      <path class="bits" d="M0 6.42h.84M0 5.42h.84M0 4.42h.84M0 3.42h.84M0 2.42h.84M0 1.42h.84M0 0.42h.84M1 7.42h.84M1 6.42h.84M1 5.42h.84M1 4.42h.84M1 3.42h.84M1 2.42h.84M1 1.42h.84M1 0.42h.84M2 5.42h.84M2 4.42h.84M2 3.42h.84M2 2.42h.84M2 1.42h.84M2 0.42h.84M3 7.42h.84M3 3.42h.84M3 0.42h.84M4 7.42h.84M4 6.42h.84M4 5.42h.84M4 4.42h.84M4 3.42h.84M4 2.42h.84M4 1.42h.84M4 0.42h.84M5 7.42h.84M5 5.42h.84M5 3.42h.84M5 2.42h.84M5 1.42h.84M5 0.42h.84M6 3.42h.84M6 2.42h.84M6 1.42h.84M6 0.42h.84M7 7.42h.84M9 7.42h.84M9 6.42h.84M10 6.42h.84M10 5.42h.84M10 4.42h.84M10 2.42h.84M10 1.42h.84M12 6.42h.84M12 4.42h.84M13 7.42h.84M13 6.42h.84M13 5.42h.84M13 4.42h.84M14 5.42h.84M14 4.42h.84M14 2.42h.84M14 0.42h.84"/>
+      <path class="bits commit" d="M15.5 7.42h.84M15.5 6.42h.84M15.5 5.42h.84M15.5 4.42h.84M15.5 3.42h.84M15.5 2.42h.84M15.5 1.42h.84M15.5 0.42h.84"/>
+    </svg>
+    <ul>
+      <li>the reading: serial, sensor, tick, value</li>
+      <li>the same seven bytes, inverted</li>
+      <li>tag</li>
+      <li>commit</li>
+    </ul>
+  </figure>
+  <div class="steps">
+    <ol>
+      <li>Fifteen bytes go into an erased slot: the reading, the same bytes inverted, and a tag.</li>
+      <li>Strata reads them back and compares.</li>
+      <li>Only then does it write the sixteenth byte. Until that byte is there, the slot does not count.</li>
+    </ol>
+    <p>After a power cut there is nothing to repair. Strata reads the slots, takes the newest serial number, skips what has no commit byte and goes on in the next empty slot. The sectors take turns, so they also wear evenly.</p>
+  </div>
+</section>
+
+<section class="proof" aria-labelledby="proof-title">
+  <h2 id="proof-title">Checked in every state, with no sampling</h2>
+  <p>A test with random power cuts can miss the one that hurts. For small chips the number of states is finite, so Strata’s proof visits all of them. In each one it cuts the next write after every byte, opens the flash again and compares what comes back.</p>
+  <table>
+    <thead><tr><th scope="col">Simulated flash</th><th scope="col">States</th><th scope="col">Writes and power cuts</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">The chip on this page</th><td>85,791</td><td>5,563,663</td></tr>
+      <tr><th scope="row">Three sectors, erases cut in any pattern of slots</th><td>34,911</td><td>5,337,887</td></tr>
+      <tr><th scope="row">Three sectors</th><td>8,223</td><td>525,839</td></tr>
+      <tr><th scope="row">Two sectors</th><td>711</td><td>44,343</td></tr>
+      <tr><th scope="row">A volume with files, six sectors</th><td>766</td><td>2,771,498</td></tr>
+      <tr><th scope="row">A volume with files, four sectors</th><td>78</td><td>127,710</td></tr>
+    </tbody>
+  </table>
+  <p>Nothing that had been saved was lost, apart from the oldest sector that a full ring gives up anyway. <code>mise run prove</code> repeats the proof in about half a minute. The tests check that it fails when a bug is planted. <a href="https://github.com/OneNoted/blood-strata/blob/master/docs/proof.md">What the proof covers and what it leaves out</a></p>
+</section>
+
+<section class="use" id="use" aria-labelledby="use-title">
+  <h2 id="use-title">Try it on your own machine</h2>
+  <div class="columns">
+    <div>
+      <h3>Get the program</h3>
+      <p><a href="https://github.com/OneNoted/blood-strata/releases/latest">Download it for Linux or macOS</a>, or build it with <a href="https://blood-lang.org">Blood</a>:</p>
+<pre tabindex="0"><code>git clone https://github.com/OneNoted/blood-strata
+cd blood-strata
+blood build -o strata</code></pre>
+      <h3>Lose power on purpose</h3>
+      <p>The second write stops one byte before its commit.</p>
+<pre tabindex="0"><code><b>./strata new ring.img</b>
+ring.img: 4 sectors of 4 slots, all erased
+<b>./strata append ring.img 3 100 3870</b>
+serial 0 committed at byte 0
+<b>./strata append ring.img 3 110 3850 --cut 15</b>
+strata: power cut after 15 bytes
+<b>./strata append ring.img 3 120 3840</b>
+serial 1 committed at byte 32
+<b>./strata list ring.img</b>
+serial  sensor  tick  value
+     0       3   100   3870
+     1       3   120   3840</code></pre>
+    </div>
+    <div>
+      <h3>Bring your own flash</h3>
+      <p>The journal is a library without input or output of its own. It asks five things of a chip. The simulated flash and the simulated SPI bus both answer them, and a driver for a real part would do the same.</p>
+<pre tabindex="0"><code>pub trait Nor {
+    fn geometry(flash: Self) -> Geometry;
+    fn read(mut flash: Self, at: u64, mut into: [u8])
+        fails { FlashError };
+    fn start_program(mut flash: Self, at: u64, data: [u8])
+        fails { FlashError };
+    fn start_erase(mut flash: Self, sector: u64)
+        fails { FlashError };
+    fn busy(mut flash: Self) -> bool fails { FlashError };
+}</code></pre>
+      <h3>What else is in the program</h3>
+      <ul>
+        <li><a href="https://github.com/OneNoted/blood-strata/blob/master/docs/ring.md">Run a logger</a> with a queue, timed power cuts and sectors that wear out</li>
+        <li><a href="https://github.com/OneNoted/blood-strata/blob/master/docs/spi.md">Record the SPI pins</a> of a write as a waveform for GTKWave or PulseView</li>
+        <li><a href="https://github.com/OneNoted/blood-strata/blob/master/docs/volume.md">Keep files and directories</a> on a 64 KiB volume, and get earlier versions back</li>
+        <li><a href="https://github.com/OneNoted/blood-strata/blob/master/docs/library.md">Use the library</a> from Blood or from JavaScript</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="limits" aria-labelledby="limits-title">
+  <h2 id="limits-title">What it does not do yet</h2>
+  <ul>
+    <li>It has never run on hardware. There is no driver for a real chip, and Blood has no microcontroller target so far.</li>
+    <li>A full ring gives up its oldest sector to make room, with or without a power cut.</li>
+    <li>The model trusts a cell that reads as erased. A real erase that was cut short can leave weak cells behind.</li>
+    <li>There is no error correction and no table of bad blocks.</li>
+    <li>Sectors of 4 KiB are tested, but too large for the complete proof.</li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <p>Strata is written in <a href="https://blood-lang.org">Blood</a>, a young language that still changes often. Three more projects for people who work near hardware:</p>
+  <ul>
+    <li><a href="https://onenoted.github.io/blood-kestrel/">Kestrel</a> assembles, links and tests small RISC-V firmware</li>
+    <li><a href="https://onenoted.github.io/blood-farad/">Farad</a> simulates circuits</li>
+    <li><a href="https://onenoted.github.io/blood-etch/">Etch</a> designs two-layer circuit boards from a text file</li>
+  </ul>
+</footer>
+</body>
+</html>
