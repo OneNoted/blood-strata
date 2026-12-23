@@ -1,0 +1,25 @@
+namespace strata.proof
+
+test "a power cut after any byte of any write to any ring loses only the record being written" {
+    for sectors in 2..=4 {
+        for slots in 1..=3 {
+            RingOutages { part: strata.Geometry { page: 16, sector: slots * strata.SLOT, sectors } }.prove().assert_proved()
+        }
+    }
+}
+
+test "the same holds when a cut erase leaves its sector half cleared in any pattern" {
+    RingOutages { part: strata.Geometry { page: 16, sector: 48, sectors: 3 }, scattered: true }.prove().assert_proved()
+}
+
+test "a power cut after any byte of any change to a small volume keeps every committed file" {
+    VolumeOutages { part: strata.Geometry { page: 256, sector: 256, sectors: 4 } }.prove().assert_proved()
+}
+
+test "the proof notices a journal that loses its newest record or commits a torn one" {
+    let part = strata.Geometry { page: 16, sector: 32, sectors: 3 }
+    verify.assert_all_break([
+        verify.breaks("forgets", RingOutages { part, sabotage: .ForgetsNewest }.prove(), op: .Some("append"), kind: .Some(.Custom("RingLaw.OldRecordLost"))),
+        verify.breaks("commits early", RingOutages { part, sabotage: .CommitsEarly }.prove(), op: .Some("append"), kind: .Some(.Custom("RingLaw.StrangerRead"))),
+    ])
+}

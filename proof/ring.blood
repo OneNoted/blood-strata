@@ -1,0 +1,170 @@
+namespace strata.proof
+
+const ERASED: u8 = 0
+const TORN: u8 = 1
+const HELD: u8 = 2
+const NEWEST: strata.Serial = strata.Serial.of(3)
+const ONES: strata.Reading = strata.Reading { sensor: 0xff, tick: 0xffff, value: 0xffff }
+const ZEROS: strata.Reading = strata.Reading { sensor: 0, tick: 0, value: 0 }
+
+@derive(Copy, Eq, std.Hash, std.Show)
+pub enum RingLaw {
+    RingUnreadable
+    OldRecordLost
+    StrangerRead
+    NewRecordLost
+}
+
+@derive(Copy, Eq, std.Hash)
+pub struct Media {
+    pub slots: [u8; 16]
+    pub broken: Option<RingLaw> = .None
+}
+
+@derive(Copy, Eq, std.Show)
+pub enum Outage {
+    Never
+    AfterBytes(u64)
+    MidErase { leaves: u64 }
+}
+
+@derive(Copy, Eq)
+pub enum Sabotage { None, ForgetsNewest, CommitsEarly }
+
+@derive(Copy)
+pub struct RingOutages {
+    pub part: strata.Geometry
+    pub scattered: bool = false
+    pub sabotage: Sabotage = .None
+}
+
+@derive(Copy, Eq)
+priv struct Found { at: u64, record: strata.Record }
+
+priv fn Media.chip(media: Media, part: strata.Geometry) -> strata.Chip {
+    let chip = strata.Chip.new(part)
+    for i in 0..part.size() / strata.SLOT {
+        let slot = media.slots[i]
+        let at = i * strata.SLOT
+        if slot == TORN { chip.bytes[at] = 0 }
+        if slot >= HELD {
+            let age = (slot - HELD).to_u16()
+            let serial = strata.Serial.of(NEWEST.to_u64().to_u16().wrapping_sub(age))
+            let record = strata.Record { serial, reading: if age % 2 == 0 { ONES } else { ZEROS } }
+            let _ = std.slice.copy_from(mut chip.bytes[at..at + strata.SLOT], record.encode())
+        }
+    }
+    chip
+}
+
+priv fn Media.of(chip: strata.Chip, head: Option<strata.Head>) -> Media {
+    let slots: [u8; 16] = [ERASED; 16]
+    for i in 0..chip.part.size() / strata.SLOT {
+        slots[i] = match strata.Slot.read(chip.bytes[i * strata.SLOT..(i + 1) * strata.SLOT]) {
+            .Erased => ERASED,
+            .Committed(record) => if head is .Some(newest) { HELD + newest.serial.since(record.serial).to_u8() } else { TORN },
+            _ => TORN,
+        }
+    }
+    Media { slots }
+}
+
+priv fn read_all(ring: strata.Ring, mut chip: strata.Chip) -> Vec<Found> fails { strata.FlashError } {
+    let found: Vec<Found> = []
+    ring.each(mut chip) { at, record => found.push(Found { at, record }) }?
+    found
+}
+
+priv fn judge(before: Vec<Found>, after: Vec<Found>, plan: strata.Plan, sector: u64, committed: bool) -> Option<RingLaw> {
+    let next: u64 = 0
+    for old in before {
+        if next < after.len() && after[next] == old {
+            next += 1
+        } else if !plan.erases || old.at < plan.at || old.at >= plan.at + sector {
+            return .Some(.OldRecordLost)
+        }
+    }
+    let fresh = Found { at: plan.at, record: strata.Record { serial: plan.serial, reading: ONES } }
+    if committed && (next == after.len() || after[next] != fresh) { return .Some(.NewRecordLost) }
+    let read = if committed { next + 1 } else { next }
+    if read != after.len() { .Some(.StrangerRead) } else { .None }
+}
+
+priv fn erase_unevenly(mut chip: strata.Chip, sector: u64, leaves: u64) {
+    let rest = leaves
+    for i in 0..chip.part.sector / strata.SLOT {
+        let at = sector + i * strata.SLOT
+        if rest % 3 != 0 && !strata.erased(chip.bytes[at..at + strata.SLOT]) {
+            std.slice.fill(mut chip.bytes[at..at + strata.SLOT], 0xff)
+            if rest % 3 == 1 { chip.bytes[at] = 0 }
+        }
+        rest /= 3
+    }
+}
+
+priv fn RingOutages.write(model: RingOutages, mut ring: strata.Ring, mut chip: strata.Chip, plan: strata.Plan, outage: Outage) -> bool {
+    match outage {
+        .Never => return (try ring.append(mut chip, ONES)).is_ok(),
+        .MidErase(leaves) => erase_unevenly(mut chip, plan.at, leaves),
+        .AfterBytes(bytes) => {
+            chip.power = .Some(bytes)
+            if (try ring.append(mut chip, ONES)).is_ok() { return true }
+            chip.power = .None
+        },
+    }
+    match model.sabotage {
+        .None => {},
+        .ForgetsNewest => if ring.head is .Some(head) { chip.bytes[head.at] ^= 1 },
+        .CommitsEarly => {
+            let bytes = strata.Record { serial: plan.serial, reading: ONES }.encode()
+            let _ = std.slice.copy_from(mut chip.bytes[plan.at..plan.at + strata.SLOT], bytes)
+        },
+    }
+    false
+}
+
+priv fn RingOutages.after(model: RingOutages, media: Media, outage: Outage) -> Result<Media, RingLaw> {
+    let chip = media.chip(model.part)
+    let ring = strata.Ring.open(mut chip) ?? return .Err(.RingUnreadable)
+    let plan = ring.plan(mut chip) ?? return .Err(.RingUnreadable)
+    let before = read_all(ring, mut chip) ?? return .Err(.RingUnreadable)
+    let committed = model.write(mut ring, mut chip, plan, outage)
+    if committed != (outage is .Never) { return .Err(.NewRecordLost) }
+    let again = strata.Ring.open(mut chip) ?? return .Err(.RingUnreadable)
+    let after = read_all(again, mut chip) ?? return .Err(.RingUnreadable)
+    if judge(before, after, plan, model.part.sector, committed) is .Some(broken) { return .Err(broken) }
+    .Ok(Media.of(chip, again.head))
+}
+
+impl verify.Model<Media, Outage> for RingOutages {
+    fn init(_model: RingOutages, mut out: Vec<Media>) { out.push(Media { slots: [ERASED; 16] }) }
+
+    fn actions(model: RingOutages, media: Media, mut out: Vec<Outage>) {
+        if media.broken.is_some() { return }
+        let chip = media.chip(model.part)
+        let ring = strata.Ring.open(mut chip) ?? return
+        let plan = ring.plan(mut chip) ?? return
+        out.push(.Never)
+        for bytes in 0..strata.SLOT + if plan.erases { model.part.sector } else { 0 } { out.push(.AfterBytes(bytes)) }
+        if model.scattered && plan.erases {
+            let patterns: u64 = 1
+            for _ in 0..model.part.sector / strata.SLOT { patterns *= 3 }
+            for leaves in 0..patterns { out.push(.MidErase(leaves)) }
+        }
+    }
+
+    fn step(model: RingOutages, media: Media, outage: Outage) -> Option<Media> {
+        match model.after(media, outage) {
+            .Ok(next) => .Some(next),
+            .Err(broken) => .Some(Media { broken: .Some(broken), ..media }),
+        }
+    }
+
+    fn check(_model: RingOutages, media: Media, mut broken: Vec<verify.FailureId>) {
+        if media.broken is .Some(law) { broken.push(verify.FailureId.invariant("append", .Custom("$law"))) }
+    }
+}
+
+pub fn RingOutages.prove(model: RingOutages) -> verify.Proof<Outage> {
+    verify.spec<RingOutages, Media, Outage>(model).try_explore(.{ name: "ring", deadlock: true }).verdict
+}

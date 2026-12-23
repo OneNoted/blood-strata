@@ -1,0 +1,119 @@
+namespace strata.proof
+
+@derive(Copy, Eq, std.Show)
+pub enum Edit { WriteNothing, WriteByte, WriteTwoChunks, MakeDirectory, MoveInside, MoveOut, Remove, Compact }
+
+@derive(Copy, Eq, std.Show)
+pub struct Attempt { pub edit: Edit, pub cut: Option<u64> = .None }
+
+@derive(Copy, Eq, std.Hash, std.Show)
+pub enum VolumeLaw { Mounts, KeepsWhatWasCommitted, Commits, RefusesWithoutWriting }
+
+@derive(Eq, std.Hash)
+pub struct Disk {
+    pub bytes: Vec<u8>
+    pub broken: Option<VolumeLaw> = .None
+}
+
+@derive(Eq)
+pub struct Listed { pub path: str, pub data: Option<Vec<u8>> }
+
+@derive(Copy)
+pub struct VolumeOutages { pub part: strata.Geometry }
+
+const EDITS: [Edit; 8] = [.WriteNothing, .WriteByte, .WriteTwoChunks, .MakeDirectory, .MoveInside, .MoveOut, .Remove, .Compact]
+
+priv fn Edit.apply(edit: Edit, mut volume: strata.Volume, mut chip: strata.Chip) fails { strata.VolumeError } {
+    match edit {
+        .WriteNothing => volume.put(mut chip, "/a", [])?,
+        .WriteByte => volume.put(mut chip, "/a", [7])?,
+        .WriteTwoChunks => volume.put(mut chip, "/a", [9u8; 121])?,
+        .MakeDirectory => volume.make_directory(mut chip, "/b")?,
+        .MoveInside => volume.rename(mut chip, "/a", "/b/c")?,
+        .MoveOut => volume.rename(mut chip, "/b/c", "/a")?,
+        .Remove => volume.remove(mut chip, "/a")?,
+        .Compact => volume.compact(mut chip)?,
+    }
+}
+
+priv fn listing(volume: strata.Volume, mut chip: strata.Chip) -> Vec<Listed> fails { strata.VolumeError } {
+    let entries: Vec<Listed> = []
+    for inode in volume.tree.inodes() {
+        let is_file = volume.tree.node(inode) is .Some(node) && node.content is .File { .. }
+        let data: Option<Vec<u8>> = if is_file { .Some(volume.read(mut chip, inode)?) } else { .None }
+        entries.push(Listed { path: volume.tree.path(inode), data })
+    }
+    entries
+}
+
+priv fn canonical(chip: strata.Chip, active: strata.Bank) -> Vec<u8> {
+    let part = chip.part
+    let out = strata.Chip.new(part)
+    for index in 0..2u64 {
+        for slot in 0..strata.frames_per_bank(part) {
+            let at = strata.Bank { index, generation: active.generation }.at(part, slot)
+            let bytes = chip.bytes[at..at + strata.FRAME]
+            let state = strata.FrameState.read(bytes)
+            if state is .Erased { continue }
+            out.bytes[at] = 0
+            if state is .Sound(frame) && (index == active.index || slot == 0) {
+                let generation = strata.Serial.of(if index == active.index { 2 } else { 1 })
+                let fresh = strata.Frame { slot, generation, inode: frame.inode, entry: frame.entry.clone() }
+                let _ = std.slice.copy_from(mut out.bytes[at..at + strata.FRAME], fresh.encode())
+            }
+        }
+    }
+    out.bytes
+}
+
+priv fn VolumeOutages.after(model: VolumeOutages, disk: Disk, attempt: Attempt) -> Result<Vec<u8>, VolumeLaw> {
+    let chip = strata.Chip.holding(model.part, disk.bytes.clone())
+    let volume = strata.Volume.mount(mut chip) ?? return .Err(.Mounts)
+    let before = listing(volume, mut chip) ?? return .Err(.Mounts)
+    chip.power = attempt.cut
+    let outcome = try attempt.edit.apply(mut volume, mut chip)
+    let cut = outcome is .Err(.Flash(.PowerCut))
+    chip.power = .None
+    if outcome.is_err() && !cut && chip.programmed + chip.erased > 0 { return .Err(.RefusesWithoutWriting) }
+    let again = strata.Volume.mount(mut chip) ?? return .Err(.Mounts)
+    let after = listing(again, mut chip) ?? return .Err(.Mounts)
+    if outcome.is_err() && after != before { return .Err(.KeepsWhatWasCommitted) }
+    if outcome.is_ok() && after != (listing(volume, mut chip) ?? return .Err(.Mounts)) { return .Err(.Commits) }
+    .Ok(canonical(chip, again.bank))
+}
+
+priv fn VolumeOutages.cost(model: VolumeOutages, disk: Disk, edit: Edit) -> u64 {
+    let chip = strata.Chip.holding(model.part, disk.bytes.clone())
+    let volume = strata.Volume.mount(mut chip) ?? return 0
+    if (try edit.apply(mut volume, mut chip)).is_ok() { chip.programmed + chip.erased } else { 0 }
+}
+
+impl verify.Model<Disk, Attempt> for VolumeOutages {
+    fn init(model: VolumeOutages, mut out: Vec<Disk>) {
+        let chip = strata.Chip.new(model.part)
+        if (try strata.Volume.format(mut chip)).ok() is .Some(volume) { out.push(Disk { bytes: canonical(chip, volume.bank) }) }
+    }
+
+    fn actions(model: VolumeOutages, disk: Disk, mut out: Vec<Attempt>) {
+        if disk.broken.is_some() { return }
+        for edit in EDITS {
+            out.push(Attempt { edit })
+            for bytes in 0..model.cost(disk, edit) { out.push(Attempt { edit, cut: .Some(bytes) }) }
+        }
+    }
+
+    fn step(model: VolumeOutages, disk: Disk, attempt: Attempt) -> Option<Disk> {
+        match model.after(disk, attempt) {
+            .Ok(bytes) => .Some(Disk { bytes }),
+            .Err(law) => .Some(Disk { bytes: disk.bytes.clone(), broken: .Some(law) }),
+        }
+    }
+
+    fn check(_model: VolumeOutages, disk: Disk, mut broken: Vec<verify.FailureId>) {
+        if disk.broken is .Some(law) { broken.push(verify.FailureId.invariant("edit", .Custom("$law"))) }
+    }
+}
+
+pub fn VolumeOutages.prove(model: VolumeOutages) -> verify.Proof<Attempt> {
+    verify.spec<VolumeOutages, Disk, Attempt>(model).try_explore(.{ name: "volume", deadlock: true }).verdict
+}

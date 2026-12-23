@@ -1,0 +1,33 @@
+namespace strata.proof
+
+priv fn report<A>(what: str, proof: verify.Proof<A>) -> bool needs { std.sys.Stdio } {
+    match proof {
+        .Proved { stats: .Graph { states, edges, .. } } => {
+            std.sys.Stdio.eprintln("proved   $what: $edges writes and power cuts from $states states")
+            true
+        },
+        .Violated { detail, .. } => {
+            std.sys.Stdio.eprintln("broken   $what: $detail")
+            false
+        },
+        _ => {
+            std.sys.Stdio.eprintln("unknown  $what")
+            false
+        },
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let sound = true
+    for sectors in 2..=4 {
+        let part = strata.Geometry { page: 16, sector: 64, sectors }
+        sound = report("ring of $sectors sectors", RingOutages { part }.prove()) && sound
+    }
+    let scattered = RingOutages { part: strata.Geometry { page: 16, sector: 64, sectors: 3 }, scattered: true }
+    sound = report("ring of 3 sectors with erases cut in any pattern", scattered.prove()) && sound
+    for sectors in [4u64, 6] {
+        let part = strata.Geometry { page: 256, sector: 256, sectors }
+        sound = report("volume with ${sectors / 2 - 1} log frames", VolumeOutages { part }.prove()) && sound
+    }
+    if sound { 0 } else { 1 }
+}

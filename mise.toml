@@ -2,7 +2,7 @@
 run = "blood check"
 
 [tasks.lint]
-run = "blood lint cli strata"
+run = "blood lint cli strata proof"
 
 [tasks.test]
 run = "blood test"
@@ -13,3 +13,7 @@ run = [
   "mkdir -p build",
   "blood build -o build/strata",
 ]
+
+[tasks.prove]
+description = "Cut the power at every byte of every write to small flash parts"
+run = ["mkdir -p build", "blood build strata.proof.main -o build/prove", "build/prove"]
