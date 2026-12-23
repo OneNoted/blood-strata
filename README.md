@@ -33,7 +33,7 @@ To build it, install [Blood](https://blood-lang.org) and Clang, then:
 ```sh
 git clone https://github.com/OneNoted/blood-strata
 cd blood-strata
-blood pkg fetch
+blood pkg update
 blood build -o build/strata
 ```
 
