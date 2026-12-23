@@ -1,30 +1,43 @@
 namespace strata.cli
 
 const LINE_LIMIT: u64 = 4096
-const SESSION_HELP: str = "cd DIRECTORY, pwd, commit, abort, and the commands of strata fs"
 
 @derive(Copy, Eq)
-priv enum Turn { Continue, Commit, Abort }
+pub enum Turn { Continue, Commit, Abort }
 
-priv fn words(line: str) -> Vec<str> { [word.clone() for word in line.trim().split(" ") if word.len() > 0] }
+priv fn volume_commands() -> cli.Spec { cli.with_error_style(cli.describe<VolumeCommand>("strata fs"), .Compact("")) }
+
+priv fn literal_write(line: str) -> Option<VolumeCommand> {
+    let command = line.trim_start().split_once(" ") ?? return .None
+    if command.before != "write" { return .None }
+    let operands = command.after.trim_start().split_once(" ") ?? return .None
+    .Some(.Write { path: operands.before, text: [operands.after] })
+}
 
 priv fn Session.turn(mut session: Session, line: str) -> Turn needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
-    let given = words(line)
+    if literal_write(line) is .Some(command) {
+        session.run(command)?
+        return .Continue
+    }
+    let given = line.split_whitespace()
     if given.is_empty() { return .Continue }
     match given[0] {
         "commit" if given.len() == 1 => return .Commit,
         "abort" if given.len() == 1 => return .Abort,
-        "help" => say(SESSION_HELP)?,
+        "help" => {
+            print(cli.help(volume_commands(), cli.ROOT_CMD, .Short))?
+            say("\nIn a session also: cd DIRECTORY, pwd, commit, abort")?
+        },
         "pwd" => say(session.path("."))?,
         "cd" if given.len() == 2 => {
             session.directory = session.volume.tree.find_directory(session.path(given[1])) catch { cause => fail .Volume(cause) }
         },
         _ => {
-            let spec = cli.with_error_style(cli.describe<VolumeCommand>("strata fs"), .Compact(""))
-            let command: VolumeCommand = cli.parse_spec(spec, given) catch {
+            let command: VolumeCommand = cli.parse_spec(volume_commands(), given) catch {
                 usage => {
                     if usage.code != 0 { fail .Usage(cli.show(usage).trim()) }
-                    return say_page(cli.show(usage))?
+                    print(cli.show(usage))?
+                    return .Continue
                 },
             }
             session.run(command)?
@@ -33,17 +46,13 @@ priv fn Session.turn(mut session: Session, line: str) -> Turn needs { std.sys.Fs
     .Continue
 }
 
-priv fn say_page(text: str) -> Turn needs { std.sys.Stdio } fails { Fault } {
-    write_bytes(text)?
-    .Continue
-}
-
-pub fn Session.converse(mut session: Session) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+pub fn Session.converse(mut session: Session) -> Turn needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let interactive = std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
     let reader = std.io.StdinLineReader.new(std.io.Options.bounded(LINE_LIMIT))
     let turn = Turn.Continue
     while turn is .Continue {
-        if interactive { write_bytes("strata ${session.path(".")}> ")? }
+        if interactive { print("strata ${session.path(".")}> ")? }
+        let number = reader.line()
         let next = reader.next_line() catch {
             std.sys.IoError { path, kind } => fail .Io(std.sys.IoError { path, kind }),
             _ => fail .Usage("a line is text of at most $LINE_LIMIT bytes"),
@@ -51,11 +60,12 @@ pub fn Session.converse(mut session: Session) needs { std.sys.Fs, std.sys.Stdio 
         let .Some(line) = next else { fail .Usage("the session ended without commit, nothing was saved") }
         turn = session.turn(line) catch {
             fault => {
-                if !interactive || fault is .Volume(.Flash(_)) { fail fault }
+                if fault is .Volume(.Flash(_)) { fail fault }
+                if !interactive { fail .Line { number, cause: Box.new(fault) } }
                 std.sys.Stdio.eprintln("$fault")
                 .Continue
             },
         }
     }
-    if turn is .Abort { fail .Usage("session aborted, nothing was saved") }
+    turn
 }

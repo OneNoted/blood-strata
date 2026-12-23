@@ -126,7 +126,7 @@ pub fn recover(file: VolumeImage, command: RecoveryCommand) needs { std.sys.Fs, 
         .Extract { at, path } => {
             let volume = open_checkpoint(mut chip, at.checkpoint)?
             let inode = volume.tree.find(path) catch { cause => fail .Volume(cause) }
-            write_bytes(volume.read(mut chip, inode) catch { cause => fail .Volume(cause) })?
+            print(volume.read(mut chip, inode) catch { cause => fail .Volume(cause) })?
         },
         .Rescue { at, output } => {
             let volume = open_checkpoint(mut chip, at.checkpoint)?

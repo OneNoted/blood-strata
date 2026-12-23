@@ -25,7 +25,7 @@ The third write costs 512 bytes and was cut in the middle, so the second one sti
 | `ls [DIR]` | List a directory with byte lengths |
 | `mkdir PATH` | Create one directory |
 | `put FILE PATH` | Copy a file from this machine |
-| `write PATH WORDS...` | Replace a file with words, without a trailing newline |
+| `write PATH WORDS...` | Replace a file with words, without a trailing newline. In a session, everything after the path counts, spaces too |
 | `cat PATH` | Print a file, binary data included |
 | `mv OLD NEW` | Rename a file or directory to an unused path |
 | `rm PATH` | Remove a file or an empty directory |
@@ -49,7 +49,7 @@ END
 strata fs notes.img cat /old/boot
 ```
 
-Only `commit` saves a session. A failed command in a script ends it without saving.
+Only `commit` saves a session. In a script, a command that fails ends it without saving, and the message names the line. So does the end of the input without `commit`. `abort` gives up on purpose and exits with 0.
 
 ## Format
 

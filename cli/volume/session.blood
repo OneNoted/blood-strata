@@ -46,13 +46,13 @@ priv fn Session.ingest(mut session: Session, path: str, move ring: strata.Chip) 
 
 pub fn Session.run(mut session: Session, command: VolumeCommand) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     match command {
-        .Init | .Shell => fail .Usage("not inside a session"),
+        .Init | .Shell => fail .Usage("init and shell do not work in a session"),
         .Check => {
             let space = session.volume.space()
             say("bank ${session.volume.bank.index}: ${space.live} live frames, ${space.free} free, ${space.reclaimable} to reclaim")?
         },
         .Ls { directory } => session.list_directory(directory)?,
-        .Cat { path } => write_bytes(session.read(path)?)?,
+        .Cat { path } => print(session.read(path)?)?,
         .Mkdir { path } => {
             session.volume.make_directory(mut session.chip, session.path(path)) catch { cause => fail .Volume(cause) }
         },
@@ -63,7 +63,7 @@ pub fn Session.run(mut session: Session, command: VolumeCommand) needs { std.sys
             session.volume.rename(mut session.chip, source, session.path(to)) catch { cause => fail .Volume(cause) }
         },
         .Rm { path } => {
-            if session.find(path)? == session.directory { fail .Usage("this is the working directory") }
+            if session.directory != strata.ROOT && session.find(path)? == session.directory { fail .WorkingDirectory }
             session.volume.remove(mut session.chip, session.path(path)) catch { cause => fail .Volume(cause) }
         },
         .Compact => session.volume.compact(mut session.chip) catch { cause => fail .Volume(cause) },
@@ -100,10 +100,6 @@ pub fn Session.run(mut session: Session, command: VolumeCommand) needs { std.sys
     }
 }
 
-priv fn write_bytes(bytes: [u8]) needs { std.sys.Stdio } fails { Fault } {
-    std.sys.Stdio.write_out(bytes) catch { error => fail .Io(error) }
-}
-
 priv fn Session.list_directory(session: Session, text: str) needs { std.sys.Stdio } fails { Fault } {
     let directory = session.volume.tree.find_directory(session.path(text)) catch { cause => fail .Volume(cause) }
     let rows: Vec<Vec<str>> = []
@@ -116,6 +112,7 @@ priv fn Session.list_directory(session: Session, text: str) needs { std.sys.Stdi
 pub fn run_volume(options: VolumeOptions, command: VolumeCommand) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let image = options.file.image
     if command is .Init {
+        if options.cut.is_some() { fail .Usage("--cut needs a volume that exists") }
         let chip = strata.Chip.new(strata.VOLUME)
         let _ = strata.Volume.format(mut chip) catch { cause => fail .Volume(cause) }
         return save_new(image, chip.bytes)?
@@ -123,10 +120,16 @@ pub fn run_volume(options: VolumeOptions, command: VolumeCommand) needs { std.sy
     let chip = load_volume(image)?
     let session = Session.open(move chip)?
     session.chip.power = options.cut
-    let outcome = if command is .Shell { try session.converse() } else { try session.run(command) }
+    let outcome = try session.follow(command)
     let moved = session.chip.programmed + session.chip.erased
     let cut = outcome is .Err(.Volume(.Flash(.PowerCut)))
-    if moved > 0 && (outcome.is_ok() || cut) { save(image, session.chip.bytes)? }
+    if moved > 0 && (cut || outcome is .Ok(.Commit)) { save(image, session.chip.bytes)? }
     if cut { fail .PowerCut(moved) }
-    outcome?
+    if outcome? is .Abort { std.sys.Stdio.eprintln("strata: session aborted, nothing was saved") }
+}
+
+priv fn Session.follow(mut session: Session, command: VolumeCommand) -> Turn needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    if command is .Shell { return session.converse()? }
+    session.run(command)?
+    .Commit
 }

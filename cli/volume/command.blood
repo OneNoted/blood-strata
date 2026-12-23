@@ -36,7 +36,7 @@ pub enum VolumeCommand {
     Write {
         @cli.Command(positional: true, help: "File on the volume")
         path: str,
-        @cli.Command(positional: true, help: "Its new content", trailing_var_arg: true)
+        @cli.Command(positional: true, help: "Its new content", trailing_var_arg: true, allow_hyphen_values: true)
         text: Vec<str>,
     },
     @cli.Command(help: "Rename or move a file or directory")

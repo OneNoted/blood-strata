@@ -18,7 +18,8 @@ Changed
 - `blank` is now `new` and `inspect` is `list`. `strata fs IMAGE cut N ...` is `strata fs IMAGE --cut N ...`
 - `sensor` and `since` are options of `strata fs IMAGE samples`
 - Looking into damaged volumes has its own command, `strata recover`, which never writes to the image
-- Exit codes: 2 wrong usage, 3 refused data, 4 file error, 5 simulated power cut. An aborted session exits with 2
+- Exit codes: 2 wrong usage, 3 refused data, 4 file error, 5 simulated power cut. A session that ends without `commit` exits with 2
+- `strata trace` writes its samples to a file with `-o`, and `--vcd` replaces the command `vcd`
 - A volume clears the header of the old bank before it erases it, so an erase that was cut in any pattern no longer looks like damage
 - The WebAssembly library has three functions, `strata_append`, `strata_trace` and `strata_describe`
 

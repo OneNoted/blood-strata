@@ -5,7 +5,7 @@ const EVENTS: str = "0,1,100,3870\n16,1,110,3850\n31,1\n31,1,120,3840\n31,2,120,
 priv fn strata_in(line: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } {
     std.sys.Stdio.Capture.clear_stdout()
     std.sys.Stdio.Capture.clear_stderr()
-    let command = cli.parse_versioned<Command>("strata", "strata $VERSION", words(line)) catch { usage => return cli.report(usage) }
+    let command = cli.parse_versioned<Command>("strata", "strata $VERSION", line.split_whitespace()) catch { usage => return cli.report(usage) }
     run(command) catch {
         fault => {
             std.sys.Stdio.eprintln("$fault")
@@ -125,6 +125,9 @@ test "files survive a cut replacement and a compaction" {
         assert output_of("fs v.img ls")? == "bytes  name\n    0  archive/\n"
         assert output_of("recover v.img audit")? ==
             "mounting uses bank 1\nbank 0, generation 1: sound, 3 live frames, 121 free, 1 torn, 1 orphaned\nbank 1, generation 2: sound, 3 live frames, 124 free, 0 torn, 0 orphaned\n"
+        assert strata_in("fs v.img write /note -5 --cut") == 0
+        assert output_of("fs v.img cat /note")? == "-5 --cut"
+        assert strata_in("fs w.img --cut 5 init") == 2 && !std.sys.Fs.exists("w.img")?
         assert output_of("list v.img")? == "2 v.img is a volume, not a ring; use strata fs v.img\n"
     }
 }
@@ -148,6 +151,38 @@ test "an earlier checkpoint can be read, compared and saved" {
     }
 }
 
+test "recovery says what is wrong with each bank" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        for line in ["init", "write /log a", "rm /log"] { let _ = strata_in("fs lab.img $line") }
+        let good = std.sys.Fs.read("lab.img")?
+        let second = strata.VOLUME.bank_size()
+        assert output_of("recover lab.img audit")?.ends_with("\nbank 1 is erased\n")
+
+        let damaged = good.clone()
+        damaged[strata.FRAME] = 0
+        damaged[4 * strata.FRAME - 1] = 0xff
+        std.sys.Fs.write("lab.img", damaged)?
+        assert output_of("recover lab.img history 0")? ==
+            "0  header, snapshot of 0 frames\n1  damaged\n2  inode 1 is file log in 0, 1 bytes\n3  torn\n"
+
+        for (at, byte, verdict) in [(255u64, 0xffu8, "bank 1 has no finished header"), (200, 0, "bank 1 has a damaged header")] {
+            let bytes = good.clone()
+            let _ = std.slice.copy_from(mut bytes[second..second + strata.FRAME], good[..strata.FRAME])
+            bytes[second + at] = byte
+            std.sys.Fs.write("lab.img", bytes)?
+            assert output_of("recover lab.img audit")?.ends_with("$verdict\n")
+        }
+
+        let twin = strata.Frame { slot: 0, generation: strata.Serial.of(1), inode: strata.ROOT, entry: .Seal { bank: 1, frames: 2 } }
+        let bytes = good.clone()
+        let _ = std.slice.copy_from(mut bytes[second..second + strata.FRAME], twin.encode())
+        std.sys.Fs.write("lab.img", bytes)?
+        let audit = output_of("recover lab.img audit")?
+        assert audit.starts_with("mounting fails: bank 0 stops at slot 0: conflicting bank generations\nbank 0, generation 1: sound")
+        assert audit.ends_with("\nbank 1, generation 1: incomplete snapshot at slot 1, 0 live frames, 127 free, 0 torn, 0 orphaned, snapshot unusable\n")
+    }
+}
+
 test "an archive joins the captures of a ring that has moved on" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         let _ = strata_in("new ring.img")
@@ -156,6 +191,9 @@ test "an archive joins the captures of a ring that has moved on" {
         assert strata_in("fs v.img ingest /log ring.img") == 0
         let _ = strata_in("append ring.img 2 160 3870")
         assert strata_in("fs v.img ingest /log ring.img") == 0
+        let archived = std.sys.Fs.read("v.img")?
+        assert strata_in("fs v.img ingest /log ring.img") == 0
+        assert std.sys.Fs.read("v.img")? == archived
         assert output_of("fs v.img samples /log --since 14 --csv")? == "serial,sensor,tick,value\n15,3,150,3885\n16,2,160,3870\n"
         assert output_of("fs v.img stats /log --csv")?.ends_with("\n2,5,3870,3898,3887,0,0,0\n3,4,3885,3897,3891,0,0,0\n")
         assert output_of("fs v.img windows /log 80 --csv")?.contains("\n2,0,0,2,3894,3898,3896\n2,0,80,3,3870,3890,3882\n")
@@ -177,12 +215,18 @@ test "a session is saved at commit or not at all" {
         let _ = strata_in("fs v.img init")
         assert session("mkdir a\n")? == "2 the session ended without commit, nothing was saved\n"
         assert output_of("fs v.img ls")? == "bytes  name\n"
-        assert session("mkdir a\nabort\n")? == "2 session aborted, nothing was saved\n"
-        assert session("mkdir a\ncd a\nrm .\ncommit\n")? == "2 this is the working directory\n"
+        assert session("mkdir a\nabort\n")? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "strata: session aborted, nothing was saved\n"
+        assert session("mkdir a\ncd a\n\nrm .\ncommit\n")? == "3 line 4: the working directory cannot be removed\n"
+        assert session("rm /\ncommit\n")? == "3 line 1: the root cannot be changed\n"
+        assert session("shell\ncommit\n")? == "2 line 1: init and shell do not work in a session\n"
+        assert session("mkdir a b\ncommit\n")?.starts_with("2 line 1: ")
         assert output_of("fs v.img ls")? == "bytes  name\n"
         assert session("mkdir log\ncd log\nwrite boot boot completed\nmv /log /old\npwd\nls ..\ncommit\n")? ==
             "/old\nbytes  name\n    0  old/\n"
         assert output_of("fs v.img cat old/../old/boot")? == "boot completed"
+        assert session("  write note  -1  two \nhelp\ncommit")?.ends_with("\nIn a session also: cd DIRECTORY, pwd, commit, abort\n")
+        assert output_of("fs v.img cat /note")? == " -1  two "
     }
 }
 
