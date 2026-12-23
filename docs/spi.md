@@ -1,4 +1,4 @@
-# SPI bench
+# The SPI bus
 
 `strata trace` writes a reading through a simulated SPI flash in mode zero and records the pins. The driver in `strata/spi/bus.blood` runs the same journal code as a direct write. The ring image is not changed.
 
@@ -38,13 +38,3 @@ Addresses have three bytes, most significant first.
 | 0x20 | Sector address | Erase one sector |
 
 A busy flash answers only status reads. A program or erase uses up the write enable when the flash is deselected.
-
-## WebAssembly
-
-`mise run build` writes `build/strata.wasm`. Every buffer is a pointer and a length in module memory, from `blood_alloc(size, 16)`. An image has 256 bytes or 2 to 127 sectors of 4096. A `cut` of 0xffffffff never cuts.
-
-| Export | Result |
-| --- | --- |
-| `strata_append(image, length, sensor, tick, value, cut)` | 0 committed, 1 power cut, 2 bad arguments, 3 not a ring, 4 flash failed. Changes the image |
-| `strata_trace(image, length, samples, capacity, sensor, tick, value, cut)` | Number of samples, 0 if nothing was done. Changes the image |
-| `strata_describe(image, length, json, capacity)` | Length of a JSON text with every slot, the next write and what is wrong, written if it fits |

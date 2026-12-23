@@ -1,4 +1,20 @@
-# Volume reference
+# Files on a volume
+
+A volume keeps files and directories on 64 KiB of flash. Like the ring, it survives a power cut at any byte: a change is there completely or not at all.
+
+```console
+$ strata fs notes.img init
+$ strata fs notes.img write /sample first
+$ strata fs notes.img write /sample second
+$ strata fs notes.img --cut 300 write /sample third
+strata: power cut after 300 bytes
+$ strata fs notes.img cat /sample
+second
+$ strata recover notes.img extract 0@2 /sample
+first
+```
+
+The third write costs 512 bytes and was cut in the middle, so the second one still counts. The first one is still on the flash as well, and `recover` gets it back.
 
 `strata fs IMAGE COMMAND` works on a file of 65536 bytes. Use one process per image.
 
@@ -71,6 +87,20 @@ A data frame holds its part number at offset 6 and up to 120 bytes from offset 7
 A checkpoint is a bank, `0` or `1`, which means everything readable in it, or a slot in one, such as `1@12`, which has to hold a committed change.
 
 ## Archives
+
+A ring forgets its oldest readings. An archive is a file on a volume that collects them from one capture of the ring after another.
+
+```console
+$ strata fs notes.img ingest /battery examples/full.img
+$ strata fs notes.img samples /battery --sensor 2
+serial  sensor  tick  value
+     2       2    20   3898
+     6       2    60   3894
+    10       2   100   3890
+    14       2   140   3886
+```
+
+These are commands of `strata fs IMAGE`.
 
 | Command | Behavior |
 | --- | --- |
