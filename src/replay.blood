@@ -36,6 +36,6 @@ fn replay_command(path: str) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.F
         return 2u8
     }
     std.sys.Stdio.eprintln(summary(run))
-    std.sys.Stdio.println(hex_image(run.log.writer.chip.flash))
+    say_line(hex_image(run.log.writer.chip.flash))
     0u8
 }

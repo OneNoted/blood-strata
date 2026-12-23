@@ -18,7 +18,7 @@ test "sample only rising edges and abort an incomplete transaction" {
     let w = wire()
     assert drive(mut w, 0u8)
     for i: u64 in 0..8 {
-        let bit = ((WREN >> (7 - i)) & 1u8) << 2
+        let bit = ((WREN >> (7 - i).to_u8()) & 1u8) << 2
         assert drive(mut w, bit)
         assert drive(mut w, bit | CLK)
         assert drive(mut w, bit | CLK)

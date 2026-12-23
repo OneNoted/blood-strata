@@ -1,6 +1,7 @@
 namespace strata
 
-copy enum Damage { Clean, Header, Conflict, Snapshot, Hole, Frame, Metadata, Extent }
+@derive(Copy)
+enum Damage { Clean, Header, Conflict, Snapshot, Hole, Frame, Metadata, Extent }
 
 struct Mount {
     damage: Damage,

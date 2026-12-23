@@ -17,7 +17,7 @@ test "record round trip includes both bytes of each field" {
 test "each single bit change invalidates a page" {
     for i: u64 in 0..128 {
         let bytes = encode(specimen())
-        bytes[i / 8] = bytes[i / 8] ^ (1u8 << (i % 8))
+        bytes[i / 8] = bytes[i / 8] ^ (1u8 << (i % 8).to_u8())
         assert !valid(bytes)
     }
     assert !valid([0u8])

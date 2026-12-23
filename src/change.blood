@@ -1,7 +1,9 @@
 namespace strata
 
-copy struct Change { op: u8, id: u64, parent: u64, name: Name, size: u64 }
-copy enum Fault {
+@derive(Copy)
+struct Change { op: u8, id: u64, parent: u64, name: Name, size: u64 }
+@derive(Copy)
+enum Fault {
     Ok, BadPath, Missing, Parent, NotDirectory, IsDirectory, Exists,
     Root, NotEmpty, Cycle, NoInode, TooLarge, NoSpace, Corrupt, Cut, Busy, Abort, Command, Gap, Conflict, BadArchive, EmptyCapture, BadCapture, Filter, Retention, Width
 }

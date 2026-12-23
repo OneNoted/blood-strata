@@ -38,6 +38,6 @@ fn history_command(v: Volume, arg: str) -> u8 needs { std.sys.Stdio } {
         return 2u8
     }
     let bank = probe(v, id * BANK_SIZE).bank
-    std.sys.Stdio.println(history(v, bank))
+    say_line(history(v, bank))
     0u8
 }

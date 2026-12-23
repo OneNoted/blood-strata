@@ -17,8 +17,8 @@ fn waveform(samples: [u8]) -> str {
         if changes != 0u8 {
             out.push("#${i * 5}\n")
             for bit: u64 in 0..6 {
-                if (changes & (1u8 << bit)) != 0u8 {
-                    let level = (value >> bit) & 1u8
+                if (changes & (1u8 << bit.to_u8())) != 0u8 {
+                    let level = (value >> bit.to_u8()) & 1u8
                     let name = std.text.from_scalar((97 + bit).to_u32())
                     out.push("$level$name\n")
                 }

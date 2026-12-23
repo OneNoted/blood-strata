@@ -1,7 +1,9 @@
 namespace strata
 
-@export
-pub fn page_field(bytes: [u8], field: u32) -> u32 {
+@export("page_field")
+pub fn page_field_export(bytes: [u8], field: u32) -> u32 { page_field(bytes, field) }
+
+fn page_field(bytes: [u8], field: u32) -> u32 {
     if !valid(bytes) { return 65536u32 }
     let item = decode(bytes)
     if field == 0u32 { return item.serial.to_u32() }
@@ -17,16 +19,20 @@ priv fn snapshot(bytes: [u8]) -> Flash {
     f
 }
 
-@export
-pub fn address_at_age(bytes: [u8], age: u32) -> u32 {
+@export("address_at_age")
+pub fn address_at_age_export(bytes: [u8], age: u32) -> u32 { address_at_age(bytes, age) }
+
+fn address_at_age(bytes: [u8], age: u32) -> u32 {
     if bytes.len() != CAPACITY || age.to_u64() >= SLOTS { return 258u32 }
     let index = recover(snapshot(bytes))
     if index.ambiguous { return 257u32 }
     index.by_age[age.to_u64()].to_u32()
 }
 
-@export
-pub fn append_image(mut bytes: [u8], sensor: u32, tick: u32, value: u32, budget: u32) -> u32 {
+@export("append_image")
+pub fn append_image_export(mut bytes: [u8], sensor: u32, tick: u32, value: u32, budget: u32) -> u32 { append_image(mut bytes, sensor, tick, value, budget) }
+
+fn append_image(mut bytes: [u8], sensor: u32, tick: u32, value: u32, budget: u32) -> u32 {
     if bytes.len() != CAPACITY || sensor > 255u32 || tick > 65535u32 || value > 65535u32 || budget > 80u32 {
         return 2u32
     }
@@ -38,8 +44,10 @@ pub fn append_image(mut bytes: [u8], sensor: u32, tick: u32, value: u32, budget:
     if done { 0u32 } else { 1u32 }
 }
 
-@export
-pub fn spi_run(mut bytes: [u8], mut trace: [u8], sensor: u32, tick: u32, value: u32, budget: u32) -> u32 {
+@export("spi_run")
+pub fn spi_run_export(mut bytes: [u8], mut trace: [u8], sensor: u32, tick: u32, value: u32, budget: u32) -> u32 { spi_run(mut bytes, mut trace, sensor, tick, value, budget) }
+
+fn spi_run(mut bytes: [u8], mut trace: [u8], sensor: u32, tick: u32, value: u32, budget: u32) -> u32 {
     if bytes.len() != CAPACITY || trace.len() < TRACE_SIZE || sensor > 255u32 ||
         tick > 65535u32 || value > 65535u32 || budget > 80u32 { return 2u32 }
     let b = bench(budget.to_u64())

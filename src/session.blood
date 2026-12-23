@@ -4,11 +4,11 @@ fn session_step(mut v: Volume, mut m: Mount, mut cwd: u64, line: Line) -> Fault 
     let cmd = line.cmd
     if cmd == "" { return Fault.Ok }
     if cmd == "help" {
-        std.sys.Stdio.println(fs_usage(true))
+        say_line(fs_usage(true))
         return Fault.Ok
     }
     if cmd == "pwd" {
-        std.sys.Stdio.println(absolute(m.table, cwd))
+        say_line(absolute(m.table, cwd))
         return Fault.Ok
     }
     let a = if cmd == "put" { line.a } else { session_path(m.table, cwd, line.a) }
@@ -31,7 +31,7 @@ fn session(mut v: Volume, mut m: Mount) -> Fault needs { std.sys.Stdio, std.sys.
     let len: u64 = 0
     let tty = std.sys.Stdio.is_tty(0i32) && std.sys.Stdio.is_tty(1i32)
     while true {
-        if tty { std.sys.Stdio.print("strata ${absolute(m.table, cwd)}> ") }
+        if tty { say("strata ${absolute(m.table, cwd)}> ") }
         let chunk = std.bytes.Bytes.new()
         let n = std.sys.Stdio.read_in(mut chunk)?
         let input = chunk.view_of()

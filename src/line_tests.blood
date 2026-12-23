@@ -1,7 +1,7 @@
 namespace strata
 
 fn parse_input(text: str) -> Line {
-    let raw = std.text.to_bytes(text)
+    let raw = std.bytes.of_str(text)
     parse_line(raw.view_of())
 }
 

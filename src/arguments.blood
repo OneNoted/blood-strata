@@ -12,6 +12,15 @@ fn decimal(text: str) -> u64 {
     value
 }
 
+fn say(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(text) ?? ()
+}
+
+fn say_line(text: str) needs { std.sys.Stdio } {
+    say(text)
+    say("\n")
+}
+
 fn write_command(mut f: Flash, cmd: str) -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let sensor = decimal(std.sys.Env.arg(2) ?? "")
     let tick = decimal(std.sys.Env.arg(3) ?? "")
@@ -26,6 +35,6 @@ fn write_command(mut f: Flash, cmd: str) -> u8 needs { std.sys.Env, std.sys.Stdi
     if !write_budget(mut f, reading, budget) {
         std.sys.Stdio.eprintln("power cut after $budget bytes")
     }
-    std.sys.Stdio.println(hex_image(f))
+    say_line(hex_image(f))
     0u8
 }

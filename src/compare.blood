@@ -46,6 +46,6 @@ fn compare_command(v: Volume, a: str, b: str) -> u8 needs { std.sys.Stdio } {
     }
     if !before.ok { std.sys.Stdio.eprintln("left prefix stops at ${diagnosis(before)}") }
     if !after.ok { std.sys.Stdio.eprintln("right prefix stops at ${diagnosis(after)}") }
-    std.sys.Stdio.print(differences(v, before, after))
+    say(differences(v, before, after))
     0u8
 }

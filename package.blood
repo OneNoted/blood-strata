@@ -3,4 +3,5 @@ Package {
     version: "0.6.0"
     src: "src"
     entry: "strata.main"
+    ffi: Ffi { symbols: ["page_field", "address_at_age", "append_image", "spi_run", "spi_verify"] }
 }

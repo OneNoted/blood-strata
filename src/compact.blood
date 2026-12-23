@@ -23,7 +23,8 @@ priv fn copy_entry(mut v: Volume, source: Bank, target: Bank, n: Node, id: u64, 
 
 fn compact(mut v: Volume, mut m: Mount) -> Fault {
     if !m.ok { return Fault.Corrupt }
-    rebuild(mut v, mut m, m.table, 0, [0u8; 0])
+    let desired = m.table.clone()
+    rebuild(mut v, mut m, desired, 0, [])
 }
 
 fn rebuild(mut v: Volume, mut m: Mount, desired: Catalog, updated: u64, data: [u8]) -> Fault {

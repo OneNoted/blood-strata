@@ -1,7 +1,9 @@
 namespace strata
 
-copy enum Event { Sample, Blackout, Barrier }
-copy struct Row { at: u64, event: Event, reading: Reading }
+@derive(Copy)
+enum Event { Sample, Blackout, Barrier }
+@derive(Copy)
+struct Row { at: u64, event: Event, reading: Reading }
 
 struct Parser {
     line: u64,

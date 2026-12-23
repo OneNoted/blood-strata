@@ -78,6 +78,6 @@ fn simulate_command() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     }
     let result = simulate(w)
     std.sys.Stdio.eprintln(summary(result))
-    std.sys.Stdio.println(hex_image(result.log.writer.chip.flash))
+    say_line(hex_image(result.log.writer.chip.flash))
     0u8
 }

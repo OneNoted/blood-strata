@@ -18,7 +18,7 @@ test "archive preserves rollover and rejects serial gaps" {
 test "all header bits are covered" {
     let a = archive()
     for i: u64 in 0..128 {
-        let mask = 1u8 << (i % 8)
+        let mask = 1u8 << (i % 8).to_u8()
         a.bytes[i / 8] = a.bytes[i / 8] ^ mask
         assert !archive_valid(a.bytes[0..16])
         a.bytes[i / 8] = a.bytes[i / 8] ^ mask

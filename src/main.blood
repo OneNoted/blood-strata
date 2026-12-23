@@ -17,7 +17,7 @@ fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         let f = load_image(text)
         if verify { return verify_command(mut f, std.sys.Env.arg(2) ?? "") }
         if cmd == "map" {
-            std.sys.Stdio.println(page_map(f))
+            say_line(page_map(f))
             return 0u8
         }
         let index = recover(f)
@@ -26,20 +26,20 @@ fn dispatch() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
             return 3u8
         }
         if writing { return write_command(mut f, cmd) }
-        std.sys.Stdio.println(if cmd == "plan" { preview(f, index) } else { report(f, index) })
+        say_line(if cmd == "plan" { preview(f, index) } else { report(f, index) })
         return 0u8
     }
     if cmd == "blank" && end_args(1) {
-        std.sys.Stdio.println(hex_image(blank()))
+        say_line(hex_image(blank()))
         return 0u8
     }
     if cmd == "geometry" && end_args(1) {
-        std.sys.Stdio.println("bytes=$CAPACITY block=$BLOCK page=$PAGE")
+        say_line("bytes=$CAPACITY block=$BLOCK page=$PAGE")
         return 0u8
     }
     let help = usage()
     if cmd == "--help" && end_args(1) {
-        std.sys.Stdio.println(help)
+        say_line(help)
         return 0u8
     }
     std.sys.Stdio.eprintln(help)
@@ -68,6 +68,4 @@ fn usage() -> str {
     out
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs } { dispatch() }
-}
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { dispatch() }

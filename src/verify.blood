@@ -15,8 +15,10 @@ fn replay_pin(mut w: Wire, sample: u8) -> bool {
     levels(w) == sample
 }
 
-@export
-pub fn spi_verify(mut bytes: [u8], samples: [u8]) -> u32 {
+@export("spi_verify")
+pub fn spi_verify_export(mut bytes: [u8], samples: [u8]) -> u32 { spi_verify(mut bytes, samples) }
+
+fn spi_verify(mut bytes: [u8], samples: [u8]) -> u32 {
     if bytes.len() != CAPACITY || samples.len() == 0 || samples.len() > TRACE_SIZE { return 4294967295u32 }
     let w = wire()
     w.bus.chip.flash = snapshot(bytes)

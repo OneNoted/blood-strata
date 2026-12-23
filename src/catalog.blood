@@ -3,8 +3,10 @@ namespace strata
 const INODES: u64 = 64
 const NAME_MAX: u64 = 31
 
-copy struct Name { bytes: [u8; 31], size: u64 }
-copy struct Node {
+@derive(Copy)
+struct Name { bytes: [u8; 31], size: u64 }
+@derive(Copy)
+struct Node {
     live: bool,
     dir: bool,
     parent: u64,
@@ -13,8 +15,10 @@ copy struct Node {
     size: u64
 }
 struct Catalog { nodes: [Node; 64] }
-copy enum PathError { None, Invalid, MissingParent, NotDirectory }
-copy struct Path { parent: u64, name: Name, id: u64, error: PathError }
+@derive(Copy)
+enum PathError { None, Invalid, MissingParent, NotDirectory }
+@derive(Copy)
+struct Path { parent: u64, name: Name, id: u64, error: PathError }
 
 fn no_name() -> Name { Name { bytes: [0u8; 31], size: 0 } }
 

@@ -21,7 +21,7 @@ fn space(m: Mount) -> str requires m.ok {
 fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     let path = std.sys.Env.arg(1) ?? ""
     if path == "--help" && end_args(2) {
-        std.sys.Stdio.println(fs_usage(false))
+        say_line(fs_usage(false))
         return 0u8
     }
     let inject = (std.sys.Env.arg(2) ?? "") == "cut"
@@ -55,7 +55,7 @@ fn fs_run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.s
     let bytes = raw.view_of()
     for i: u64 in 0..VOLUME_SIZE { v.bytes[i] = bytes[i] }
     if cmd == "audit" {
-        std.sys.Stdio.println(audit(v))
+        say_line(audit(v))
         return 0u8
     }
     let a = std.sys.Env.arg(pos + 1) ?? ""

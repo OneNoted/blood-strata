@@ -5,7 +5,7 @@ fn make_dir(mut v: Volume, mut m: Mount, path: str) -> Fault {
     let issue = path_fault(p)
     if !(issue is Fault.Ok) { return issue }
     let c = plan_create(m.table, p, DIR, 0)
-    commit_change(mut v, mut m, c, [0u8; 0])
+    commit_change(mut v, mut m, c, [])
 }
 
 fn unlink(mut v: Volume, mut m: Mount, path: str) -> Fault {
@@ -14,7 +14,7 @@ fn unlink(mut v: Volume, mut m: Mount, path: str) -> Fault {
     if !(issue is Fault.Ok) { return issue }
     if p.id == INODES { return Fault.Missing }
     let c = Change { op: REMOVE, id: p.id, parent: 0, name: no_name(), size: 0 }
-    commit_change(mut v, mut m, c, [0u8; 0])
+    commit_change(mut v, mut m, c, [])
 }
 
 fn rename_entry(mut v: Volume, mut m: Mount, source: str, dest: str) -> Fault {
@@ -29,5 +29,5 @@ fn rename_entry(mut v: Volume, mut m: Mount, source: str, dest: str) -> Fault {
     if to.id == from.id { return Fault.Ok }
     if to.id != INODES { return Fault.Exists }
     let c = Change { op: MOVE, id: from.id, parent: to.parent, name: to.name, size: 0 }
-    commit_change(mut v, mut m, c, [0u8; 0])
+    commit_change(mut v, mut m, c, [])
 }

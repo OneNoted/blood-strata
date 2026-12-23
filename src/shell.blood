@@ -73,7 +73,7 @@ fn execute(mut v: Volume, mut m: Mount, cmd: str, a: str, b: str) -> Fault needs
         return put_file(mut v, mut m, b, raw.view_of())
     }
     if cmd == "write" {
-        let bytes = std.text.to_bytes(b)
+        let bytes = std.bytes.of_str(b)
         return put_file(mut v, mut m, a, bytes.view_of())
     }
     if cmd == "compact" { return compact(mut v, mut m) }
@@ -81,7 +81,7 @@ fn execute(mut v: Volume, mut m: Mount, cmd: str, a: str, b: str) -> Fault needs
     if cmd == "rm" { return unlink(mut v, mut m, a) }
     if cmd == "mv" { return rename_entry(mut v, mut m, a, b) }
     if cmd == "check" {
-        std.sys.Stdio.println(space(m))
+        say_line(space(m))
         return Fault.Ok
     }
     if cmd == "cat" { return emit_file(v, m, a)? }
@@ -90,7 +90,7 @@ fn execute(mut v: Volume, mut m: Mount, cmd: str, a: str, b: str) -> Fault needs
     if !(issue is Fault.Ok) { return issue }
     if p.id == INODES { return Fault.Missing }
     if !m.table.nodes[p.id].dir { return Fault.NotDirectory }
-    std.sys.Stdio.print(listing(m.table, p.id))
+    say(listing(m.table, p.id))
     Fault.Ok
 }
 

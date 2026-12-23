@@ -10,7 +10,7 @@ fn spi_command(f: Flash, r: Reading, budget: u64, cmd: str) -> u8 needs { std.sy
     }
     if b.cut { std.sys.Stdio.eprintln("power cut after $budget bytes") }
     if cmd == "vcd" {
-        std.sys.Stdio.print(waveform(b.trace[0..b.length]))
+        say(waveform(b.trace[0..b.length]))
     } else if cmd == "trace" {
         try {
             std.sys.Stdio.write_out(b.trace[0..b.length])?
@@ -18,7 +18,7 @@ fn spi_command(f: Flash, r: Reading, budget: u64, cmd: str) -> u8 needs { std.sy
             std.sys.IoError { .. } => { return 4u8 },
         }
     } else {
-        std.sys.Stdio.println(hex_image(b.link.bus.chip.flash))
+        say_line(hex_image(b.link.bus.chip.flash))
     }
     0u8
 }
@@ -45,6 +45,6 @@ fn verify_command(mut f: Flash, path: str) -> u8 needs { std.sys.Stdio, std.sys.
         }
         return 3u8
     }
-    std.sys.Stdio.println(hex_image(f))
+    say_line(hex_image(f))
     0u8
 }

@@ -38,7 +38,7 @@ fn signal(mut b: Bench, pins: u8) -> bool {
 fn transfer(mut b: Bench, byte: u8) -> u8 {
     let result = 0u8
     for bit: u64 in 0..8 {
-        let data = ((byte >> (7 - bit)) & 1u8) << 2
+        let data = ((byte >> (7 - bit).to_u8()) & 1u8) << 2
         if !signal(mut b, data) || !signal(mut b, data | CLK) { return 255u8 }
         result = ((result & 127u8) << 1) | ((levels(b.link) & MISO) >> 3)
     }

@@ -1,6 +1,7 @@
 namespace strata
 
-copy enum Phase { Ready, Erase, Payload, Commit, Failed }
+@derive(Copy)
+enum Phase { Ready, Erase, Payload, Commit, Failed }
 
 struct Driver {
     chip: Device,

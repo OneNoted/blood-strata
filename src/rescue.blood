@@ -11,7 +11,8 @@ fn rescue(v: Volume, source: Mount, mut out: Volume) -> bool {
     mount(out).ok
 }
 
-copy struct Checkpoint { bank: u64, slot: u64, valid: bool }
+@derive(Copy)
+struct Checkpoint { bank: u64, slot: u64, valid: bool }
 
 fn checkpoint(arg: str) -> Checkpoint {
     let invalid = Checkpoint { bank: 0, slot: 0, valid: false }
@@ -72,7 +73,7 @@ fn recovery_command(v: Volume, cmd: str, arg: str, dest: str) -> u8 needs { std.
         return 0u8
     }
     if cmd == "tree" {
-        std.sys.Stdio.println(inventory(source))
+        say_line(inventory(source))
         return 0u8
     }
     let out = volume()
@@ -81,6 +82,6 @@ fn recovery_command(v: Volume, cmd: str, arg: str, dest: str) -> u8 needs { std.
         return 3u8
     }
     write_new(dest, out.bytes)?
-    std.sys.Stdio.println("recovered through slot ${source.next - 1} from bank $bank")
+    say_line("recovered through slot ${source.next - 1} from bank $bank")
     0u8
 }

@@ -1,6 +1,7 @@
 namespace strata
 
-copy struct Selection { bank: Bank, valid: bool, conflict: bool, snapshot: u64 }
+@derive(Copy)
+struct Selection { bank: Bank, valid: bool, conflict: bool, snapshot: u64 }
 
 fn seal(mut v: Volume, bank: Bank, pages: u64) -> bool {
     if pages >= FRAMES { return false }

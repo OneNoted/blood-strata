@@ -8,7 +8,8 @@ const DIR: u8 = 4u8
 const MOVE: u8 = 5u8
 const REMOVE: u8 = 6u8
 
-copy struct Bank { base: u64, generation: u16 }
+@derive(Copy)
+struct Bank { base: u64, generation: u16 }
 
 fn frame_address(bank: Bank, slot: u64) -> u64 {
     bank.base + slot * FRAME

@@ -35,15 +35,15 @@ fn query(v: Volume, m: Mount, cmd: str, path: str, filter: str) -> Fault needs {
     if cmd == "windows" {
         let width = decimal(filter)
         if width == 0 || width > 65535 { return Fault.Width }
-        std.sys.Stdio.print(windows(a, width))
+        say(windows(a, width))
     } else if cmd == "ring" {
-        std.sys.Stdio.println(hex_image(restore_ring(a)))
+        say_line(hex_image(restore_ring(a)))
     } else if cmd == "stats" {
-        std.sys.Stdio.print(summary_csv(a))
+        say(summary_csv(a))
     } else if cmd == "sensor" {
         let id = decimal(filter)
         if id > 255 { return Fault.Filter }
-        std.sys.Stdio.print(series_csv(a, id.to_u8()))
+        say(series_csv(a, id.to_u8()))
     } else {
         let start: u64 = 0
         if cmd == "since" {
@@ -53,8 +53,8 @@ fn query(v: Volume, m: Mount, cmd: str, path: str, filter: str) -> Fault needs {
             if at == HISTORY { return Fault.Gap }
             start = at + 1
         }
-        std.sys.Stdio.println("serial,sensor,tick,value")
-        for i: u64 in start..a.count { std.sys.Stdio.print(csv_row(item(a, i))) }
+        say_line("serial,sensor,tick,value")
+        for i: u64 in start..a.count { say(csv_row(item(a, i))) }
     }
     Fault.Ok
 }

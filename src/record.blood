@@ -1,7 +1,9 @@
 namespace strata
 
-copy struct Reading { sensor: u8, tick: u16, value: u16 }
-copy struct Record { serial: u16, reading: Reading }
+@derive(Copy)
+struct Reading { sensor: u8, tick: u16, value: u16 }
+@derive(Copy)
+struct Record { serial: u16, reading: Reading }
 
 fn encode(record: Record) -> [u8; 16] {
     let bytes = [255u8; 16]

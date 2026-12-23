@@ -1,6 +1,7 @@
 namespace strata
 
-copy struct Plan { address: u64, serial: u16, recycle: bool }
+@derive(Copy)
+struct Plan { address: u64, serial: u16, recycle: bool }
 
 fn erased(f: Flash, address: u64, size: u64) -> bool {
     for i: u64 in 0..size {
