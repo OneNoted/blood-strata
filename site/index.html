@@ -55,7 +55,7 @@
   <p class="brand"><img src="mark.svg" alt="" width="30" height="30"> Strata</p>
   <nav aria-label="Project">
     <a href="#use">Install</a>
-    <a href="https://github.com/OneNoted/blood-strata/tree/master/docs">Docs</a>
+    <a href="https://github.com/OneNoted/blood-strata/tree/main/docs">Docs</a>
     <a href="https://github.com/OneNoted/blood-strata">Source</a>
   </nav>
 </header>
@@ -130,7 +130,7 @@
 
 <section class="proof" aria-labelledby="proof-title">
   <h2 id="proof-title">Checked in every state, with no sampling</h2>
-  <p>A test with random power cuts can miss the one that hurts. For small chips the number of states is finite, so Strata’s proof visits all of them. In each one it cuts the next write after every byte, opens the flash again and compares what comes back.</p>
+  <p>A test with random power cuts can miss the one that hurts. A small chip has few enough states to visit them all, and that is what Strata’s proof does. In each one it cuts the next write after every byte, opens the flash again and compares what comes back.</p>
   <table>
     <thead><tr><th scope="col">Simulated flash</th><th scope="col">States</th><th scope="col">Writes and power cuts</th></tr></thead>
     <tbody>
@@ -142,7 +142,7 @@
       <tr><th scope="row">A volume with files, four sectors</th><td>78</td><td>127,710</td></tr>
     </tbody>
   </table>
-  <p>Nothing that had been saved was lost, apart from the oldest sector that a full ring gives up anyway. <code>mise run prove</code> repeats the proof in about half a minute. The tests check that it fails when a bug is planted. <a href="https://github.com/OneNoted/blood-strata/blob/master/docs/proof.md">What the proof covers and what it leaves out</a></p>
+  <p>Nothing that had been saved was lost, apart from the oldest sector that a full ring gives up anyway. <code>mise run prove</code> repeats the proof in about half a minute. The tests check that it fails when a bug is planted. <a href="https://github.com/OneNoted/blood-strata/blob/main/docs/proof.md">What the proof covers and what it leaves out</a></p>
 </section>
 
 <section class="use" id="use" aria-labelledby="use-title">
@@ -184,10 +184,10 @@ serial  sensor  tick  value
 }</code></pre>
       <h3>What else is in the program</h3>
       <ul>
-        <li><a href="https://github.com/OneNoted/blood-strata/blob/master/docs/ring.md">Run a logger</a> with a queue, timed power cuts and sectors that wear out</li>
-        <li><a href="https://github.com/OneNoted/blood-strata/blob/master/docs/spi.md">Record the SPI pins</a> of a write as a waveform for GTKWave or PulseView</li>
-        <li><a href="https://github.com/OneNoted/blood-strata/blob/master/docs/volume.md">Keep files and directories</a> on a 64 KiB volume, and get earlier versions back</li>
-        <li><a href="https://github.com/OneNoted/blood-strata/blob/master/docs/library.md">Use the library</a> from Blood or from JavaScript</li>
+        <li><a href="https://github.com/OneNoted/blood-strata/blob/main/docs/ring.md">Run a logger</a> with a queue, timed power cuts and sectors that wear out</li>
+        <li><a href="https://github.com/OneNoted/blood-strata/blob/main/docs/spi.md">Record the SPI pins</a> of a write as a waveform for GTKWave or PulseView</li>
+        <li><a href="https://github.com/OneNoted/blood-strata/blob/main/docs/volume.md">Keep files and directories</a> on a 64 KiB volume, and get earlier versions back</li>
+        <li><a href="https://github.com/OneNoted/blood-strata/blob/main/docs/library.md">Use the library</a> from Blood or from JavaScript</li>
       </ul>
     </div>
   </div>
