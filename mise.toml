@@ -5,7 +5,8 @@ run = "blood check"
 run = "blood lint cli strata proof wasm"
 
 [tasks.test]
-run = "blood test"
+description = "Run the tests, then the complete proof"
+run = ["blood test", "mise run prove"]
 
 [tasks.build]
 description = "Build the program and the WebAssembly library into build/"
