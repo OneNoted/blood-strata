@@ -49,6 +49,21 @@ test "a frame without its commit byte is torn, whatever else it holds" {
     assert FrameState.read(bytes) is .Torn
 }
 
+test "a frame with anything beside its entry is damaged, even when the copies agree" {
+    let entries: Vec<(Entry, u64)> = [
+        (.Seal { bank: 0, frames: 0 }, 30),
+        (.Change(.Directory { parent: ROOT, name: "a" }), 8),
+        (.Change(.Remove), 20),
+    ]
+    for (entry, at) in entries {
+        let bytes = Frame { entry: entry.clone(), ..FILE_FRAME }.encode()
+        assert FrameState.read(bytes) is .Sound(_)
+        bytes[at] = 1
+        bytes[HALF + at] = ~bytes[at]
+        assert FrameState.read(bytes) is .Damaged
+    }
+}
+
 test "names that cannot be typed as a path never load" {
     for name in ["", ".", "..", "a/b", "a b", "tab\t"] {
         let entry: Entry = .Change(.Directory { parent: ROOT, name: name.clone() })

@@ -80,6 +80,22 @@ priv fn decode_transfers(samples: [u8]) -> Vec<Transfer> {
     transfers
 }
 
+test "an erase asks for its status until every byte is clear" {
+    let bus = Bus.new(Chip.new(TINY))
+    program(mut bus, 64, [0])?
+    let before = decode_transfers(bus.trace).len()
+    erase(mut bus, 64)?
+    let transfers = decode_transfers(bus.trace)
+    let sent = [std.enc.hex_str(transfer.sent) for transfer in transfers]
+    assert sent.view_of()[before..before + 3] == ["06", "0500", "20000040"]
+    assert sent.len() == before + 3 + 65 + 1
+    for i in 0..65 {
+        assert sent[before + 3 + i] == "0500"
+        assert transfers[before + 3 + i].answered[1] == if i < 64 { BUSY } else { 0 }
+    }
+    assert sent[before + 68].starts_with("03000040") && transfers[before + 68].answered.len() == 4 + 64
+}
+
 test "a commit is these transfers on the wire" {
     let bus = Bus.new(Chip.new(TINY))
     program(mut bus, 31, [0])?
