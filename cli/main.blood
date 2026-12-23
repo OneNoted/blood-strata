@@ -111,7 +111,7 @@ priv fn run(command: Command) needs { std.sys.Fs, std.sys.Stdio } fails { Fault 
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    let command = cli.parse_versioned<Command>("strata", VERSION, std.os.args()) catch { usage => return cli.report(usage) }
+    let command = cli.parse_versioned<Command>("strata", "strata $VERSION", std.os.args()) catch { usage => return cli.report(usage) }
     run(command) catch {
         Fault.Io(error) if error.kind is .BrokenPipe => return 0,
         fault => {

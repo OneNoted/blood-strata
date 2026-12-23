@@ -19,7 +19,10 @@ pub struct Disk {
 pub struct Listed { pub path: str, pub data: Option<Vec<u8>> }
 
 @derive(Copy)
-pub struct VolumeOutages { pub part: strata.Geometry }
+pub struct VolumeOutages {
+    pub part: strata.Geometry
+    pub forgets_newest: bool = false
+}
 
 const EDITS: [Edit; 8] = [.WriteNothing, .WriteByte, .WriteTwoChunks, .MakeDirectory, .MoveInside, .MoveOut, .Remove, .Compact]
 
@@ -74,6 +77,10 @@ priv fn VolumeOutages.after(model: VolumeOutages, disk: Disk, attempt: Attempt) 
     let outcome = try attempt.edit.apply(mut volume, mut chip)
     let cut = outcome is .Err(.Flash(.PowerCut))
     chip.power = .None
+    if cut && model.forgets_newest && volume.next > 1 {
+        let newest = volume.bank.at(model.part, volume.next - 1)
+        std.slice.fill(mut chip.bytes[newest..newest + strata.FRAME], 0xff)
+    }
     if outcome.is_err() && !cut && chip.programmed + chip.erased > 0 { return .Err(.RefusesWithoutWriting) }
     let again = strata.Volume.mount(mut chip) ?? return .Err(.Mounts)
     let after = listing(again, mut chip) ?? return .Err(.Mounts)

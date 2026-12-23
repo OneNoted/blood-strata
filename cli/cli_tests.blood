@@ -5,7 +5,7 @@ const EVENTS: str = "0,1,100,3870\n16,1,110,3850\n31,1\n31,1,120,3840\n31,2,120,
 priv fn strata_in(line: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } {
     std.sys.Stdio.Capture.clear_stdout()
     std.sys.Stdio.Capture.clear_stderr()
-    let command = cli.parse_versioned<Command>("strata", VERSION, words(line)) catch { usage => return cli.report(usage) }
+    let command = cli.parse_versioned<Command>("strata", "strata $VERSION", words(line)) catch { usage => return cli.report(usage) }
     run(command) catch {
         fault => {
             std.sys.Stdio.eprintln("$fault")

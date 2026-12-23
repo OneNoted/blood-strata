@@ -1,5 +1,7 @@
 namespace strata.proof
 
+const SMALL_VOLUME: strata.Geometry = strata.Geometry { page: 256, sector: 256, sectors: 4 }
+
 test "a power cut after any byte of any write to any ring loses only the record being written" {
     for sectors in 2..=4 {
         for slots in 1..=3 {
@@ -13,13 +15,14 @@ test "the same holds when a cut erase leaves its sector half cleared in any patt
 }
 
 test "a power cut after any byte of any change to a small volume keeps every committed file" {
-    VolumeOutages { part: strata.Geometry { page: 256, sector: 256, sectors: 4 } }.prove().assert_proved()
+    VolumeOutages { part: SMALL_VOLUME }.prove().assert_proved()
 }
 
-test "the proof notices a journal that loses its newest record or commits a torn one" {
+test "the proofs notice when something committed is lost or something torn is read" {
     let part = strata.Geometry { page: 16, sector: 32, sectors: 3 }
     verify.assert_all_break([
         verify.breaks("forgets", RingOutages { part, sabotage: .ForgetsNewest }.prove(), op: .Some("append"), kind: .Some(.Custom("RingLaw.OldRecordLost"))),
         verify.breaks("commits early", RingOutages { part, sabotage: .CommitsEarly }.prove(), op: .Some("append"), kind: .Some(.Custom("RingLaw.StrangerRead"))),
+        verify.breaks("forgets a file", VolumeOutages { part: SMALL_VOLUME, forgets_newest: true }.prove(), op: .Some("edit"), kind: .Some(.Custom("VolumeLaw.KeepsWhatWasCommitted"))),
     ])
 }
