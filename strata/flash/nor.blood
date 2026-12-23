@@ -57,6 +57,8 @@ const ERASED_CHUNK: [u8; 256] = [0xff; 256]
 
 pub fn erased(bytes: [u8]) -> bool requires bytes.len() <= CHUNK { bytes == ERASED_CHUNK[..bytes.len()] }
 
+pub fn settle<F: Nor>(mut flash: F) fails { FlashError } { while flash.busy()? {} }
+
 pub fn blank<F: Nor>(mut flash: F, at: u64, size: u64) -> bool fails { FlashError } {
     let buffer: [u8; 256] = [0; 256]
     let done: u64 = 0
@@ -83,12 +85,12 @@ pub fn confirm<F: Nor>(mut flash: F, at: u64, expected: [u8]) fails { FlashError
 
 pub fn program<F: Nor>(mut flash: F, at: u64, data: [u8]) fails { FlashError } {
     flash.start_program(at, data)?
-    while flash.busy()? {}
+    settle(mut flash)?
     confirm(mut flash, at, data)?
 }
 
 pub fn erase<F: Nor>(mut flash: F, sector: u64) fails { FlashError } {
     flash.start_erase(sector)?
-    while flash.busy()? {}
+    settle(mut flash)?
     if !blank(mut flash, sector, flash.geometry().sector)? { fail .Mismatch(sector) }
 }

@@ -61,7 +61,9 @@ pub enum Command {
         output: Option<str>,
     },
     @cli.Command(help: "Keep files and archives on a 64 KiB flash volume")
-    Fs { volume: VolumeFile, command: VolumeCommand },
+    Fs { volume: VolumeOptions, command: VolumeCommand },
+    @cli.Command(help: "Look into a volume, also a damaged one, and get earlier files back")
+    Recover { volume: VolumeImage, command: RecoveryCommand },
 }
 
 @derive(cli.Command)
@@ -104,6 +106,7 @@ priv fn run(command: Command) needs { std.sys.Fs, std.sys.Stdio } fails { Fault 
         .Trace { write, cut, output, vcd } => trace(write, cut, output, vcd)?,
         .Verify { ring, samples, output } => verify(ring.ring, samples, output)?,
         .Fs { volume, command: action } => run_volume(volume, action)?,
+        .Recover { volume, command: action } => recover(volume, action)?,
     }
 }
 

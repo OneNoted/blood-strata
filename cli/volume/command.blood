@@ -1,0 +1,100 @@
+namespace strata.cli
+
+@derive(cli.Command)
+pub struct VolumeImage {
+    @cli.Command(positional: true, help: "Volume image, 64 KiB")
+    image: str,
+}
+
+@derive(cli.Command)
+pub struct VolumeOptions {
+    file: VolumeImage,
+    @cli.Command(help: "Lose power after this many bytes", value_name: "BYTES")
+    cut: Option<u64>,
+}
+
+@derive(cli.Command)
+pub enum VolumeCommand {
+    @cli.Command(help: "Create an empty volume")
+    Init,
+    @cli.Command(help: "Mount the volume and count its log frames")
+    Check,
+    @cli.Command(help: "List a directory")
+    Ls { @cli.Command(positional: true, help: "Directory on the volume", default: ".") directory: str },
+    @cli.Command(help: "Print a file")
+    Cat { @cli.Command(positional: true, help: "File on the volume") path: str },
+    @cli.Command(help: "Create a directory")
+    Mkdir { @cli.Command(positional: true, help: "Directory on the volume") path: str },
+    @cli.Command(help: "Copy a file from this machine")
+    Put {
+        @cli.Command(positional: true, help: "File on this machine")
+        source: str,
+        @cli.Command(positional: true, help: "File on the volume")
+        path: str,
+    },
+    @cli.Command(help: "Write words to a file")
+    Write {
+        @cli.Command(positional: true, help: "File on the volume")
+        path: str,
+        @cli.Command(positional: true, help: "Its new content", trailing_var_arg: true)
+        text: Vec<str>,
+    },
+    @cli.Command(help: "Rename or move a file or directory")
+    Mv {
+        @cli.Command(positional: true, help: "Entry on the volume")
+        from: str,
+        @cli.Command(positional: true, help: "Its new path")
+        to: str,
+    },
+    @cli.Command(help: "Remove a file or an empty directory")
+    Rm { @cli.Command(positional: true, help: "Entry on the volume") path: str },
+    @cli.Command(help: "Copy what is live to the other bank")
+    Compact,
+    @cli.Command(help: "Read commands from standard input and save them all at commit")
+    Shell,
+    @cli.Command(help: "Add the readings of a ring to an archive")
+    Ingest {
+        @cli.Command(positional: true, help: "Archive on the volume, created if missing")
+        path: str,
+        @cli.Command(positional: true, help: "Ring image on this machine")
+        ring: str,
+    },
+    @cli.Command(help: "Keep only the newest readings of an archive")
+    Retain {
+        @cli.Command(positional: true, help: "Archive on the volume")
+        path: str,
+        @cli.Command(positional: true, help: "Readings to keep")
+        count: u16,
+    },
+    @cli.Command(help: "Make a new ring image from an archive's newest readings")
+    Ring {
+        @cli.Command(positional: true, help: "Archive on the volume")
+        path: str,
+        @cli.Command(positional: true, help: "Ring image to create")
+        output: str,
+    },
+    @cli.Command(help: "Print the readings of an archive")
+    Samples {
+        @cli.Command(positional: true, help: "Archive on the volume")
+        path: str,
+        @cli.Command(help: "Only this sensor", value_name: "ID")
+        sensor: Option<u8>,
+        @cli.Command(help: "Only what came after this serial", value_name: "SERIAL")
+        since: Option<u16>,
+        format: TableOptions,
+    },
+    @cli.Command(help: "Summarize an archive by sensor")
+    Stats {
+        @cli.Command(positional: true, help: "Archive on the volume")
+        path: str,
+        format: TableOptions,
+    },
+    @cli.Command(help: "Summarize an archive by sensor and span of time")
+    Windows {
+        @cli.Command(positional: true, help: "Archive on the volume")
+        path: str,
+        @cli.Command(positional: true, help: "Width of a window on the sensor's clock")
+        ticks: u16,
+        format: TableOptions,
+    },
+}

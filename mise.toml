@@ -12,7 +12,7 @@ description = "Build the program and the WebAssembly library into build/"
 run = [
   "mkdir -p build",
   "blood build -o build/strata",
-  "blood build wasm --target wasm32-unknown-unknown --emit cdylib -o build/strata.wasm",
+  "blood build wasm --target wasm32-unknown-unknown --emit cdylib --opt z -o build/strata.wasm",
 ]
 
 [tasks.prove]

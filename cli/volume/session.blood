@@ -1,0 +1,132 @@
+namespace strata.cli
+
+pub struct Session {
+    pub chip: strata.Chip
+    pub volume: strata.Volume
+    pub directory: strata.Inode = strata.ROOT
+}
+
+pub fn Session.open(move chip: strata.Chip) -> Session fails { Fault } {
+    let volume = strata.Volume.mount(mut chip) catch { cause => fail .Volume(cause) }
+    Session { chip, volume }
+}
+
+pub fn Session.path(session: Session, text: str) -> str {
+    let base = session.volume.tree.path(session.directory)
+    std.path.normalize_in(.Posix, std.path.join_in(.Posix, base, text))
+}
+
+priv fn Session.find(session: Session, text: str) -> strata.Inode fails { Fault } {
+    session.volume.tree.find(session.path(text)) catch { cause => fail .Volume(cause) }
+}
+
+priv fn Session.read(mut session: Session, text: str) -> Vec<u8> fails { Fault } {
+    let inode = session.find(text)?
+    session.volume.read(mut session.chip, inode) catch { cause => fail .Volume(cause) }
+}
+
+priv fn Session.put(mut session: Session, path: str, data: [u8]) fails { Fault } {
+    session.volume.put(mut session.chip, session.path(path), data) catch { cause => fail .Volume(cause) }
+}
+
+priv fn Session.archive(mut session: Session, path: str) -> strata.Archive fails { Fault } {
+    let bytes = session.read(path)?
+    strata.Archive.decode(bytes) catch { cause => fail .Archive(cause) }
+}
+
+priv fn Session.ingest(mut session: Session, path: str, move ring: strata.Chip) fails { Fault } {
+    let captured: Vec<strata.Record> = []
+    let source = strata.Ring.open(mut ring) catch { cause => fail .Ring(cause) }
+    source.each(mut ring) { _, record => captured.push(record) } catch { cause => fail .Ring(.Flash(cause)) }
+    let exists = (try session.volume.tree.find(session.path(path))).is_ok()
+    let archive = if exists { session.archive(path)? } else { strata.Archive { records: [] } }
+    let merged = archive.merge(captured) catch { cause => fail .Archive(cause) }
+    if merged.records.len() != archive.records.len() { session.put(path, merged.encode())? }
+}
+
+pub fn Session.run(mut session: Session, command: VolumeCommand) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    match command {
+        .Init | .Shell => fail .Usage("not inside a session"),
+        .Check => {
+            let space = session.volume.space()
+            say("bank ${session.volume.bank.index}: ${space.live} live frames, ${space.free} free, ${space.reclaimable} to reclaim")?
+        },
+        .Ls { directory } => session.list_directory(directory)?,
+        .Cat { path } => write_bytes(session.read(path)?)?,
+        .Mkdir { path } => {
+            session.volume.make_directory(mut session.chip, session.path(path)) catch { cause => fail .Volume(cause) }
+        },
+        .Put { source, path } => session.put(path, read_file(source)?)?,
+        .Write { path, text } => session.put(path, std.text.join(text, " "))?,
+        .Mv { from, to } => {
+            let source = session.path(from)
+            session.volume.rename(mut session.chip, source, session.path(to)) catch { cause => fail .Volume(cause) }
+        },
+        .Rm { path } => {
+            if session.find(path)? == session.directory { fail .Usage("this is the working directory") }
+            session.volume.remove(mut session.chip, session.path(path)) catch { cause => fail .Volume(cause) }
+        },
+        .Compact => session.volume.compact(mut session.chip) catch { cause => fail .Volume(cause) },
+        .Ingest { path, ring } => session.ingest(path, load_ring(ring)?)?,
+        .Retain { path, count } => {
+            let archive = session.archive(path)?
+            if count == 0 { fail .Usage("an archive keeps at least one reading") }
+            if count < archive.records.len() {
+                session.put(path, strata.Archive { records: archive.latest(count.to_u64()).to_vec() }.encode())?
+            }
+        },
+        .Ring { path, output } => {
+            let chip = strata.Chip.new(strata.TINY)
+            let at: u64 = 0
+            for record in session.archive(path)?.latest(chip.part.size() / strata.SLOT) {
+                let _ = std.slice.copy_from(mut chip.bytes[at..at + strata.SLOT], record.encode())
+                at += strata.SLOT
+            }
+            save_new(output, chip.bytes)?
+        },
+        .Samples { path, sensor, since, format } => {
+            let archive = session.archive(path)?
+            let records: Vec<strata.Record> = if since is .Some(serial) {
+                (archive.since(strata.Serial.of(serial)) catch { cause => fail .Archive(cause) }).to_vec()
+            } else { archive.records.clone() }
+            if sensor is .Some(id) { records.retain { record => record.reading.sensor == id } }
+            records_table(records).show(format.csv)?
+        },
+        .Stats { path, format } => summary_table(session.archive(path)?).show(format.csv)?,
+        .Windows { path, ticks, format } => {
+            if ticks == 0 { fail .Usage("a window is at least one tick wide") }
+            windows_table(session.archive(path)?, ticks.to_u64()).show(format.csv)?
+        },
+    }
+}
+
+priv fn write_bytes(bytes: [u8]) needs { std.sys.Stdio } fails { Fault } {
+    std.sys.Stdio.write_out(bytes) catch { error => fail .Io(error) }
+}
+
+priv fn Session.list_directory(session: Session, text: str) needs { std.sys.Stdio } fails { Fault } {
+    let directory = session.volume.tree.find_directory(session.path(text)) catch { cause => fail .Volume(cause) }
+    let rows: Vec<Vec<str>> = []
+    for inode in session.volume.tree.children(directory) {
+        if session.volume.tree.node(inode) is .Some(node) { rows.push(["${node.size()}", label(node, node.name)]) }
+    }
+    Table { columns: ["bytes", "name"], rows, ends_in_text: true }.show(false)?
+}
+
+pub fn run_volume(options: VolumeOptions, command: VolumeCommand) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let image = options.file.image
+    if command is .Init {
+        let chip = strata.Chip.new(strata.VOLUME)
+        let _ = strata.Volume.format(mut chip) catch { cause => fail .Volume(cause) }
+        return save_new(image, chip.bytes)?
+    }
+    let chip = load_volume(image)?
+    let session = Session.open(move chip)?
+    session.chip.power = options.cut
+    let outcome = if command is .Shell { try session.converse() } else { try session.run(command) }
+    let moved = session.chip.programmed + session.chip.erased
+    let cut = outcome is .Err(.Volume(.Flash(.PowerCut)))
+    if moved > 0 && (outcome.is_ok() || cut) { save(image, session.chip.bytes)? }
+    if cut { fail .PowerCut(moved) }
+    outcome?
+}

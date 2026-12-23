@@ -104,6 +104,7 @@ pub fn Volume.scan<F: Nor>(mut flash: F, bank: Bank, snapshot: u64, end: u64) ->
 }
 
 pub fn Volume.select<F: Nor>(mut flash: F) -> (Bank, u64) fails { VolumeError } {
+    settle(mut flash) catch { cause => fail .Flash(cause) }
     let part = flash.geometry()
     if part.page % FRAME != 0 || part.sectors % 2 != 0 || frames_per_bank(part) > MOST_FRAMES { fail .Unfit }
     let first = Header.read(mut flash, 0) catch { cause => fail .Flash(cause) }

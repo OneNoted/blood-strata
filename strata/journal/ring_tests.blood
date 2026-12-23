@@ -73,6 +73,12 @@ test "rotation gives up one sector at a time" {
     }
 }
 
+test "opening waits for a flash that is still busy" {
+    let chip = planted([(0, 7)])
+    chip.start_program(16, Record { serial: Serial.of(8), reading: ODD }.encode())?
+    assert Ring.open(mut chip)?.head == .Some(Head { at: 16, serial: Serial.of(8) })
+}
+
 test "torn slots are skipped and their serial is used again" {
     let chip = planted([(0, 65535)])
     program(mut chip, 16, [1])?

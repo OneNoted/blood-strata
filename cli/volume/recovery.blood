@@ -1,7 +1,47 @@
 namespace strata.cli
 
-pub fn VolumeCommand.is_recovery(command: VolumeCommand) -> bool {
-    command is .Audit | .History { .. } | .Tree { .. } | .Compare { .. } | .Extract { .. } | .Rescue { .. }
+@derive(cli.Command)
+pub enum RecoveryCommand {
+    @cli.Command(help: "Say what each bank holds, also on a damaged volume")
+    Audit,
+    @cli.Command(help: "List every frame of a bank, damaged ones too")
+    History { @cli.Command(positional: true, help: "0 or 1") bank: u8 },
+    @cli.Command(help: "List everything at a checkpoint")
+    Tree { @cli.Command(positional: true, help: "BANK or BANK@SLOT") at: Point },
+    @cli.Command(help: "Show what changed between two checkpoints")
+    Compare {
+        @cli.Command(positional: true, help: "BANK or BANK@SLOT")
+        before: Point,
+        @cli.Command(positional: true, help: "BANK or BANK@SLOT")
+        after: Point,
+    },
+    @cli.Command(help: "Print a file as it was at a checkpoint")
+    Extract {
+        @cli.Command(positional: true, help: "BANK or BANK@SLOT")
+        at: Point,
+        @cli.Command(positional: true, help: "File on the volume")
+        path: str,
+    },
+    @cli.Command(help: "Save a checkpoint as a new volume")
+    Rescue {
+        @cli.Command(positional: true, help: "BANK or BANK@SLOT")
+        at: Point,
+        @cli.Command(positional: true, help: "Volume image to create")
+        output: str,
+    },
+}
+
+@derive(Copy)
+pub struct Point { pub checkpoint: strata.Checkpoint }
+
+impl cli.Value for Point {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Point fails { cli.ValueError } {
+        let text = texts[0]
+        let checkpoint = strata.Checkpoint.parse(text) ?? fail cli.ValueError { text: text.clone(), expected: "0, 1 or a slot in one of them such as 1@12" }
+        Point { checkpoint }
+    }
 }
 
 priv fn open_checkpoint(mut chip: strata.Chip, point: strata.Checkpoint) -> strata.Volume needs { std.sys.Stdio } fails { Fault } {
@@ -48,7 +88,8 @@ priv fn describe_frame(state: strata.FrameState) -> str {
     }
 }
 
-pub fn recover(mut chip: strata.Chip, command: VolumeCommand) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+pub fn recover(file: VolumeImage, command: RecoveryCommand) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let chip = load_volume(file.image)?
     match command {
         .Audit => {
             match (try strata.Volume.select(mut chip)) {
@@ -94,6 +135,5 @@ pub fn recover(mut chip: strata.Chip, command: VolumeCommand) needs { std.sys.Fs
             save_new(output, target.bytes)?
             say("$output: bank ${at.checkpoint.bank} up to slot ${volume.next - 1}")?
         },
-        _ => {},
     }
 }

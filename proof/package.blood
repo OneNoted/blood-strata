@@ -1,6 +1,5 @@
 Package {
     name: "strata.proof"
-    version: "0.6.0"
     entry: "strata.proof.main"
     caps: [.Stdio]
     deps: [Dep { name: "strata" }, Dep { name: "verify", source: .Blood }]

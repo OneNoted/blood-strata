@@ -57,9 +57,11 @@ A data frame holds its part number at offset 6 and up to 120 bytes from offset 7
 
 ## Recovery
 
+`strata recover IMAGE COMMAND` only reads the image, and works on a damaged one.
+
 | Command | Behavior |
 | --- | --- |
-| `audit` | Say what each bank holds, also on a damaged volume |
+| `audit` | Say what each bank holds |
 | `history BANK` | List every frame, damaged ones too |
 | `tree AT` | List everything at a checkpoint |
 | `compare FROM TO` | Show added, removed and changed paths |

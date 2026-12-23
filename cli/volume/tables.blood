@@ -1,0 +1,32 @@
+namespace strata.cli
+
+pub fn label(node: strata.Node, name: str) -> str {
+    if node.content is .Directory { "$name/" } else { name.clone() }
+}
+
+pub fn summary_table(archive: strata.Archive) -> Table {
+    let rows: Vec<Vec<str>> = []
+    for sensor in archive.sensors() {
+        let found = archive.summary(sensor)
+        let values = found.values
+        rows.push([
+            "$sensor", "${values.count}", "${values.low}", "${values.high}", "${values.mean()}",
+            "${found.wraps}", "${found.repeats}", "${found.regressions}",
+        ])
+    }
+    Table { columns: ["sensor", "count", "min", "max", "mean", "wraps", "repeats", "resets"], rows }
+}
+
+pub fn windows_table(archive: strata.Archive, ticks: u64) -> Table requires ticks > 0 {
+    let rows: Vec<Vec<str>> = []
+    for sensor in archive.sensors() {
+        for window in archive.windows(sensor, ticks) {
+            let values = window.values
+            rows.push([
+                "$sensor", "${window.epoch}", "${window.offset}", "${values.count}",
+                "${values.low}", "${values.high}", "${values.mean()}",
+            ])
+        }
+    }
+    Table { columns: ["sensor", "epoch", "offset", "count", "min", "max", "mean"], rows }
+}
