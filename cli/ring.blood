@@ -129,7 +129,7 @@ pub fn trace(write: WriteOptions, cut: Option<u64>, output: Option<str>, vcd: bo
         .Err(cause) => "$cause",
     }
     let report = "${bus.trace.len()} samples, $ending"
-    let recording: Vec<u8> = if vcd { std.bytes.of_str(strata.waveform(bus.trace)) } else { std.mem.take(mut bus.trace) }
+    let recording: Vec<u8> = if vcd { std.text.into_bytes(strata.waveform(bus.trace)).into_vec() } else { std.mem.take(mut bus.trace) }
     if output is .Some(path) {
         save(path, recording)?
         say("$path: $report")?
