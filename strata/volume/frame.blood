@@ -63,11 +63,7 @@ const REMOVE: u8 = 6
 
 pub fn is_name(name: str) -> bool {
     if name.len() == 0 || name.len() > NAME_LIMIT || name == "." || name == ".." { return false }
-    for i in 0..name.len() {
-        let c = name.byte(i)
-        if c <= ' ' || c > '~' || c == '/' { return false }
-    }
-    true
+    std.slice.all<u8>(name) { c => c > ' ' && c <= '~' && c != '/' }
 }
 
 pub fn chunks_for(size: u64) -> u64 { (size + CHUNK_BYTES - 1) / CHUNK_BYTES }
