@@ -2,7 +2,7 @@
 run = "blood check"
 
 [tasks.lint]
-run = "blood lint cli strata proof wasm"
+run = "blood lint"
 
 [tasks.test]
 description = "Run the tests, then the complete proof"
